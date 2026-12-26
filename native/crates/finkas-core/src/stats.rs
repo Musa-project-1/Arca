@@ -44,7 +44,11 @@ fn format_axis_tick(val: f64) -> String {
     if val == 0.0 {
         return "0".to_owned();
     }
-    if val.abs() >= 1_000_000.0 {
+    if val.abs() >= 1_000_000_000.0 {
+        let s = format!("{:.1}", val / 1_000_000_000.0);
+        let trimmed = s.strip_suffix(".0").unwrap_or(&s).replace('.', ",");
+        format!("{trimmed}M")
+    } else if val.abs() >= 1_000_000.0 {
         let s = format!("{:.1}", val / 1_000_000.0);
         let trimmed = s.strip_suffix(".0").unwrap_or(&s).replace('.', ",");
         format!("{trimmed}jt")
@@ -278,5 +282,16 @@ mod tests {
         assert_eq!(summary.breakdown[1].percent, 75);
         assert_eq!(summary.breakdown[2].label, "ATK");
         assert_eq!(summary.breakdown[2].percent, 25);
+    }
+
+    #[test]
+    fn axis_tick_formats_billions_millions_and_thousands() {
+        assert_eq!(format_axis_tick(0.0), "0");
+        assert_eq!(format_axis_tick(500_000.0), "500rb");
+        assert_eq!(format_axis_tick(2_500_000.0), "2,5jt");
+        assert_eq!(format_axis_tick(1_000_000_000.0), "1M");
+        assert_eq!(format_axis_tick(1_200_000_000.0), "1,2M");
+        assert_eq!(format_axis_tick(1_250_000_000.0), "1,2M");
+        assert_eq!(format_axis_tick(-1_500_000_000.0), "-1,5M");
     }
 }

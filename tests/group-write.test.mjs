@@ -6,6 +6,7 @@ const {
   addBulkTransactions,
   editTransaction,
   deleteDocument,
+  deleteBulkTransactions,
   changeSkippedMonth,
   addMember,
   updateMemberStatus,
@@ -319,6 +320,114 @@ test('deleteDocument only allows the three data collections', async () => {
   await expectRejected(deleteDocument(GID, { targetCollection: 'transaksi' }, NO_HEADERS), 'missing id');
 });
 
+test('deleteBulkTransactions rejects empty, oversized, and invalid id lists', async () => {
+  await expectRejected(deleteBulkTransactions(GID, {}, NO_HEADERS), 'missing ids');
+  await expectRejected(deleteBulkTransactions(GID, { ids: [] }, NO_HEADERS), 'empty ids');
+  await expectRejected(deleteBulkTransactions(GID, { idTransaksiList: [] }, NO_HEADERS), 'empty idTransaksiList');
+
+  const tooMany = Array.from({ length: 201 }, (_, i) => `TRX-${i}`);
+  await expectRejected(deleteBulkTransactions(GID, { ids: tooMany }, NO_HEADERS), 'oversized ids');
+
+  const badIds = ['../foo', '..', 'foo/bar', '../../../settings/app_config', 'id with spaces', 'id!@#', ''];
+  for (const badId of badIds) {
+    await expectRejected(
+      deleteBulkTransactions(GID, { ids: ['TRX-OK', badId] }, NO_HEADERS),
+      `deleteBulkTransactions bad id: ${badId || '(empty)'}`
+    );
+  }
+});
+
+test('deleteBulkTransactions atomically deletes transactions and proofs in one commit with one audit log and dedupes IDs', async () => {
+  const originalFetch = globalThis.fetch;
+  const commits = [];
+  const auditCommits = [];
+  const existing = new Map([
+    ['TRX-1', { groupId: GID }],
+    ['TRX-2', { groupId: GID }],
+    ['TRX-LEGACY', {}],
+    ['TRX-OTHER', { groupId: 'GRP-OTHER' }]
+  ]);
+
+  try {
+    globalThis.fetch = async (url, options) => {
+      const urlStr = String(url);
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/transaksi/')) {
+        const id = decodeURIComponent(urlStr.split('/transaksi/')[1].split('?')[0]);
+        if (existing.has(id)) {
+          const meta = existing.get(id);
+          const fields = { ID_Transaksi: { stringValue: id } };
+          if (meta.groupId) fields.groupId = { stringValue: meta.groupId };
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              name: `projects/p/databases/(default)/documents/groups/${GID}/transaksi/${id}`,
+              fields
+            })
+          };
+        }
+        return { ok: false, status: 404, text: async () => 'NOT_FOUND' };
+      }
+      if (options?.method === 'PATCH' && urlStr.includes('/audit_log/')) {
+        auditCommits.push(JSON.parse(options.body));
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (options?.method === 'POST' && urlStr.includes(':commit')) {
+        const body = JSON.parse(options.body);
+        const writes = body.writes || [];
+        commits.push(body);
+        return { ok: true, status: 200, json: async () => ({ writeResults: writes.map(() => ({})) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const res = await deleteBulkTransactions(
+      GID,
+      { ids: ['TRX-1', 'TRX-2', 'TRX-1', 'TRX-LEGACY', 'TRX-MISSING', 'TRX-OTHER'] },
+      { Authorization: 'Bearer test' }
+    );
+
+    assert.equal(res.status, true);
+    assert.equal(res.data.deleted, 3);
+    assert.deepEqual(res.data.deletedIds, ['TRX-1', 'TRX-2', 'TRX-LEGACY']);
+    assert.deepEqual(res.data.notFoundIds, ['TRX-MISSING', 'TRX-OTHER']);
+
+    // Exactly ONE batch commit deleting both transaksi and bukti docs (no exists precondition)
+    assert.equal(commits.length, 1, 'should execute exactly one fsCommit for all deletes');
+    const writes = commits[0].writes;
+    assert.equal(writes.length, 6, '3 transaksi deletes + 3 bukti deletes');
+    for (const w of writes) {
+      assert.ok(w.delete, 'every write should be a delete');
+      assert.equal(w.currentDocument, undefined, 'bulk deletes must not set currentDocument precondition');
+    }
+    assert.ok(writes.some((w) => w.delete.endsWith(`/groups/${GID}/transaksi/TRX-1`)));
+    assert.ok(writes.some((w) => w.delete.endsWith(`/groups/${GID}/transaction_proofs/TRX-1`)));
+    assert.ok(writes.some((w) => w.delete.endsWith(`/groups/${GID}/transaksi/TRX-2`)));
+    assert.ok(writes.some((w) => w.delete.endsWith(`/groups/${GID}/transaction_proofs/TRX-2`)));
+    assert.ok(writes.some((w) => w.delete.endsWith(`/groups/${GID}/transaksi/TRX-LEGACY`)));
+    assert.ok(writes.some((w) => w.delete.endsWith(`/groups/${GID}/transaction_proofs/TRX-LEGACY`)));
+
+    // Exactly ONE audit log entry with action HAPUS_TRANSAKSI_MASSAL
+    assert.equal(auditCommits.length, 1, 'should write exactly one audit entry');
+    const auditFields = auditCommits[0].fields;
+    assert.equal(auditFields.Aksi.stringValue, 'HAPUS_TRANSAKSI_MASSAL');
+    assert.match(auditFields.Detail.stringValue, /3 transaksi/);
+
+    // If all requested docs belong to another group or do not exist, reject cleanly without committing
+    const resNone = await deleteBulkTransactions(
+      GID,
+      { idTransaksiList: ['TRX-MISSING', 'TRX-OTHER'] },
+      { Authorization: 'Bearer test' }
+    );
+    assert.equal(resNone.status, false);
+    assert.match(resNone.message, /tidak ditemukan/i);
+    assert.equal(commits.length, 1, 'must not commit when nothing is deletable');
+    assert.equal(auditCommits.length, 1, 'must not write audit log when nothing is deleted');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('deleteDocument rejects path traversal or invalid characters in id', async () => {
   const badIds = ['../foo', '..', 'foo/bar', 'a..b', '../../../settings/app_config', 'id with spaces', 'id!@#'];
   for (const badId of badIds) {
@@ -530,6 +639,7 @@ test('the write dispatch table exposes exactly the expected actions', () => {
     'tambahTransaksiMassal',
     'editTransaksi',
     'hapusTransaksi',
+    'hapusTransaksiMassal',
     'hapusAnggota',
     'hapusKategori',
     'tambahAnggota',

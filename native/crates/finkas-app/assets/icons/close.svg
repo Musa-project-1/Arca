@@ -1,0 +1,10 @@
+<svg viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-icon-style="duotone" xmlns="http://www.w3.org/2000/svg">
+  <title>close</title>
+  <!-- Includes Lucide geometry (ISC). See LUCIDE-LICENSE.txt for attribution and Feather MIT terms. -->
+  <g opacity=".24">
+    <path d="M18 6 6 18" stroke="#000000" stroke-width="3.1" />
+    <path d="m6 6 12 12" stroke="#000000" stroke-width="3.1" />
+  </g>
+  <path d="M18 6 6 18" stroke="#000000" />
+  <path d="m6 6 12 12" stroke="#000000" />
+</svg>

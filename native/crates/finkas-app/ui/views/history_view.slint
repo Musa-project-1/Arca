@@ -201,6 +201,7 @@ export component HistoryView inherits VerticalLayout {
     in property <bool> is-admin: false;
     in property <bool> is-loading: false;
     in property <bool> ledger-ready: true;
+    in property <int> export-csv-done-nonce: 0;
     in-out property <string> search-query: "";
     in-out property <int> flow-filter: 0; // 0 = Semua, 1 = Masuk, 2 = Keluar
     in property <[SimpleOption]> category-options: [];
@@ -306,6 +307,8 @@ export component HistoryView inherits VerticalLayout {
                         done-label: "Terunduh";
                         icon-name: "download";
                         chip-enabled: root.ledger-ready;
+                        manual-confirm: true;
+                        done-nonce: root.export-csv-done-nonce;
                         clicked => { if (root.ledger-ready) { root.export-csv(); } }
                     }
                 }
@@ -736,39 +739,79 @@ export component HistoryView inherits VerticalLayout {
                         alignment: center;
                         spacing: 2px;
 
-                        HorizontalLayout {
-                            spacing: 6px;
-                            Text {
-                                horizontal-stretch: 1;
-                                text: row.keterangan;
-                                font-size: root.is-desktop ? 13.5px : 13px;
-                                font-weight: 600;
-                                color: Theme.text-main;
-                                overflow: elide;
-                            }
-                            if row.is-pending : Rectangle {
-                                horizontal-stretch: 0;
-                                height: 18px; y: 1px;
-                                border-radius: Theme.r-pill;
-                                background: Theme.warning-bg;
-                                HorizontalLayout {
-                                    padding-left: 7px; padding-right: 7px;
-                                    Text { text: "Antrean"; font-size: 10.5px; font-weight: 600; color: Theme.warning; vertical-alignment: center; }
+                        Rectangle {
+                            height: 20px;
+                            clip: true;
+                            HorizontalLayout {
+                                x: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    horizontal-stretch: 0;
+                                    min-width: 0px;
+                                    max-width: max(
+                                        48px,
+                                        parent.width
+                                            - (row.period-text != "" ? 78px : 0px)
+                                            - (row.is-pending ? 62px : 0px)
+                                            - (row.has-attachment ? 20px : 0px)
+                                    );
+                                    text: row.anggota-name != ""
+                                        ? row.anggota-name
+                                        : ((row.keterangan != "" && row.keterangan != "Tanpa keterangan") ? row.keterangan : row.kategori-name);
+                                    font-size: root.is-desktop ? 13.5px : 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-main;
+                                    overflow: elide;
+                                    vertical-alignment: center;
                                 }
-                            }
-                            if row.has-attachment : Icon {
-                                horizontal-stretch: 0;
-                                y: 2px;
-                                name: "paperclip";
-                                size: 13px;
-                                tint: Theme.accent-strong;
+                                if row.period-text != "" : Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Theme.r-pill;
+                                    background: Theme.accent-tint;
+                                    border-width: 1px;
+                                    border-color: Theme.accent.with-alpha(0.22);
+                                    HorizontalLayout {
+                                        padding-left: 7px; padding-right: 7px;
+                                        Text {
+                                            text: row.period-text;
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            color: Theme.accent-strong;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                if row.is-pending : Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: Theme.r-pill;
+                                    background: Theme.warning-bg;
+                                    HorizontalLayout {
+                                        padding-left: 7px; padding-right: 7px;
+                                        Text { text: "Antrean"; font-size: 10.5px; font-weight: 600; color: Theme.warning; vertical-alignment: center; }
+                                    }
+                                }
+                                if row.has-attachment : Icon {
+                                    horizontal-stretch: 0;
+                                    y: (parent.height - self.height) / 2;
+                                    name: "paperclip";
+                                    size: 13px;
+                                    tint: Theme.accent-strong;
+                                }
                             }
                         }
 
                         Text {
-                            text: row.date-text + " · " + row.kategori-name
-                                + (row.anggota-name != "" ? " · " + row.anggota-name : "")
-                                + (root.is-desktop && row.period-text != "" ? " · " + row.period-text : "");
+                            text: row.anggota-name != ""
+                                ? (row.date-text + " · " + row.kategori-name
+                                    + (row.keterangan != "" && row.keterangan != "Tanpa keterangan" && row.keterangan != ("Iuran " + row.period-text) ? " · " + row.keterangan : ""))
+                                : (row.date-text + " · " + row.kategori-name);
                             font-size: 11.5px;
                             color: Theme.text-muted;
                             overflow: elide;

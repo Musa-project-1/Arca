@@ -107,8 +107,9 @@ export component AuditLogView inherits VerticalLayout {
                         horizontal-stretch: 0;
                         height: 34px;
                         border-radius: 10px;
-                        background: r-ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+                        background: r-ta.has-hover && !root.is-loading ? Theme.surface-3 : Theme.surface-2;
                         border-width: 0px;
+                        opacity: root.is-loading ? 0.55 : 1.0;
                         animate background { duration: Theme.t-fast; }
                         HorizontalLayout {
                             padding-left: 12px; padding-right: 12px; spacing: 6px;
@@ -122,7 +123,8 @@ export component AuditLogView inherits VerticalLayout {
                             }
                         }
                         r-ta := TouchArea {
-                            mouse-cursor: pointer;
+                            enabled: !root.is-loading;
+                            mouse-cursor: !root.is-loading ? pointer : default;
                             clicked => { root.refresh-audit(); }
                         }
                     }
@@ -154,10 +156,15 @@ export component AuditLogView inherits VerticalLayout {
                             height: 34px;
                             width: 34px;
                             border-radius: 10px;
-                            background: mr-ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+                            background: mr-ta.has-hover && !root.is-loading ? Theme.surface-3 : Theme.surface-2;
                             border-width: 0px;
+                            opacity: root.is-loading ? 0.55 : 1.0;
                             Icon { x: 10px; y: 10px; name: "sync"; size: 14px; tint: Theme.text-main; }
-                            mr-ta := TouchArea { mouse-cursor: pointer; clicked => { root.refresh-audit(); } }
+                            mr-ta := TouchArea {
+                                enabled: !root.is-loading;
+                                mouse-cursor: !root.is-loading ? pointer : default;
+                                clicked => { root.refresh-audit(); }
+                            }
                         }
                     }
                     FinkasInput {
@@ -196,8 +203,50 @@ export component AuditLogView inherits VerticalLayout {
             entered: root.cascade-entered;
             stagger-index: 1;
             VerticalLayout {
-                padding: root.is-desktop ? 20px : 14px;
-                spacing: 8px;
+                padding: 0px;
+                spacing: 0px;
+
+                if root.is-desktop : Rectangle {
+                    height: 36px;
+                    background: Theme.surface-2.with-alpha(0.55);
+                    Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border.with-alpha(0.55); }
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 12px;
+                        Text {
+                            width: 132px;
+                            text: "KATEGORI";
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            letter-spacing: 0.7px;
+                            color: Theme.text-faint;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: "AKTIVITAS & DETAIL";
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            letter-spacing: 0.7px;
+                            color: Theme.text-faint;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            width: 138px;
+                            text: "WAKTU (WIB)";
+                            font-family: Theme.font-mono;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            letter-spacing: 0.7px;
+                            color: Theme.text-faint;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
 
                 if root.rows.length == 0 : VerticalLayout {
                     padding: 28px;
@@ -271,15 +320,94 @@ export component AuditLogView inherits VerticalLayout {
                 }
 
                 for row in root.rows : Rectangle {
-                    border-radius: 12px;
-                    background: row-ta.has-hover ? Theme.surface-3.with-alpha(0.5) : Theme.surface-2;
-                    border-width: 0px;
+                    background: row-ta.has-hover ? Theme.surface-2.with-alpha(0.5) : transparent;
                     animate background { duration: Theme.t-fast; }
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: Theme.border.with-alpha(0.45);
+                    }
 
                     row-ta := TouchArea { /* hover tint only */ }
 
                     VerticalLayout {
-                        padding: 13px;
+                        padding: 0px;
+                        spacing: 0px;
+
+                        if root.is-desktop : HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        spacing: 12px;
+
+                        // Fixed 132px Category Badge column
+                        HorizontalLayout {
+                            width: 132px;
+                            alignment: start;
+                            Rectangle {
+                                y: 1px;
+                                horizontal-stretch: 0;
+                                height: 22px;
+                                border-radius: Theme.r-pill;
+                                background: row.category == 1 ? Theme.income-bg
+                                    : row.category == 2 ? Theme.accent-tint
+                                    : row.category == 3 ? Theme.warning-bg
+                                    : (Theme.dark-mode ? rgba(167, 139, 250, 0.16) : rgba(124, 58, 237, 0.11));
+                                HorizontalLayout {
+                                    padding-left: 9px;
+                                    padding-right: 9px;
+                                    Text {
+                                        text: row.badge-label;
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        color: row.category == 1 ? Theme.income-strong
+                                            : row.category == 2 ? Theme.accent-strong
+                                            : row.category == 3 ? Theme.warning
+                                            : (Theme.dark-mode ? #C4B5FD : #6D28D9);
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Activity & Detail column
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Text {
+                                text: row.aksi;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: Theme.text-main;
+                                overflow: elide;
+                            }
+                            if row.detail != "" : Text {
+                                text: Theme.privacy-mode ? "Detail disembunyikan (Mode Privasi)" : row.detail;
+                                font-size: 11.5px;
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        // Right Timestamp column
+                        Text {
+                            width: 138px;
+                            text: row.timestamp;
+                            font-family: Theme.font-mono;
+                            font-size: 11px;
+                            color: Theme.text-faint;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    if !root.is-desktop : VerticalLayout {
+                        padding: 14px;
                         spacing: 5px;
                         HorizontalLayout {
                             spacing: 8px;
@@ -287,19 +415,21 @@ export component AuditLogView inherits VerticalLayout {
                                 horizontal-stretch: 0;
                                 height: 21px;
                                 border-radius: Theme.r-pill;
-                                background: row.category == 3 ? Theme.warning-bg
-                                    : row.category == 4 ? Theme.accent-tint
-                                    : Theme.income-bg;
-                                border-width: 0px;
+                                background: row.category == 1 ? Theme.income-bg
+                                    : row.category == 2 ? Theme.accent-tint
+                                    : row.category == 3 ? Theme.warning-bg
+                                    : (Theme.dark-mode ? rgba(167, 139, 250, 0.16) : rgba(124, 58, 237, 0.11));
                                 HorizontalLayout {
-                                    padding-left: 8px; padding-right: 8px;
+                                    padding-left: 8px;
+                                    padding-right: 8px;
                                     Text {
                                         text: row.badge-label;
                                         font-size: 10.5px;
-                                        font-weight: 600;
-                                        color: row.category == 3 ? Theme.warning
-                                            : row.category == 4 ? Theme.accent-strong
-                                            : Theme.income-strong;
+                                        font-weight: 700;
+                                        color: row.category == 1 ? Theme.income-strong
+                                            : row.category == 2 ? Theme.accent-strong
+                                            : row.category == 3 ? Theme.warning
+                                            : (Theme.dark-mode ? #C4B5FD : #6D28D9);
                                         vertical-alignment: center;
                                     }
                                 }
@@ -313,16 +443,8 @@ export component AuditLogView inherits VerticalLayout {
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
-                            if root.is-desktop : Text {
-                                horizontal-stretch: 0;
-                                text: row.timestamp;
-                                font-family: Theme.font-mono;
-                                font-size: 11.5px;
-                                color: Theme.text-faint;
-                                vertical-alignment: center;
-                            }
                         }
-                        if !root.is-desktop : Text {
+                        Text {
                             text: row.timestamp;
                             font-family: Theme.font-mono;
                             font-size: 10.5px;
@@ -330,10 +452,11 @@ export component AuditLogView inherits VerticalLayout {
                         }
                         if row.detail != "" : Text {
                             text: Theme.privacy-mode ? "Detail disembunyikan (Mode Privasi)" : row.detail;
-                            font-size: 12px;
+                            font-size: 11.5px;
                             color: Theme.text-muted;
                             wrap: word-wrap;
                         }
+                    }
                     }
                 }
             }

@@ -341,6 +341,25 @@ pub fn apply_optimistic_mutation(
             ledger.transaksi.retain(|t| t.id_transaksi != target_id);
             ledger.transaksi.len() != before
         }
+        "hapusTransaksiMassal" => {
+            let Some(arr) = payload["ids"].as_array() else {
+                return false;
+            };
+            let target_ids: std::collections::HashSet<&str> = arr
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if target_ids.is_empty() {
+                return false;
+            }
+            let before = ledger.transaksi.len();
+            ledger
+                .transaksi
+                .retain(|t| !target_ids.contains(t.id_transaksi.trim()));
+            ledger.transaksi.len() != before
+        }
         "tambahAnggota" => {
             let id = data
                 .and_then(|d| {

@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens.slint";
 import { Icon } from "../icons.slint";
-import { FinkasInput, LiquidSaveButton, WaActionChip } from "../motion.slint";
+import { CheckmarkDraw, FinkasInput, HoldToConfirmButton, WaActionChip } from "../motion.slint";
 import { DuesCellItem, MemberTrxItem, PriorityMemberItem, SimpleOption } from "types.slint";
 
 export component RightInspector inherits Rectangle {
@@ -31,6 +31,7 @@ export component RightInspector inherits Rectangle {
     in property <string> rec-keterangan: "";
     in property <bool> rec-has-attachment: false;
     in property <string> rec-attachment-name: "";
+    in property <bool> attachment-busy: false;
     in property <image> rec-attachment-image;
     in property <bool> rec-has-preview-image: false;
 
@@ -49,7 +50,7 @@ export component RightInspector inherits Rectangle {
     // Composer / Edit shared form props
     in-out property <bool> form-is-bulk: false;
     in-out property <bool> form-is-income: true;
-    in-out property <string> form-nominal: "10000";
+    in-out property <string> form-nominal: "10.000";
     in-out property <string> form-keterangan: "";
     in-out property <string> form-bulan: "Desember";
     in-out property <string> form-tahun: "2026";
@@ -59,8 +60,10 @@ export component RightInspector inherits Rectangle {
     in property <[SimpleOption]> category-options: [];
     in property <[SimpleOption]> member-options: [];
     in property <string> form-error: "";
+    in property <int> form-error-nonce: 0;
 
     callback close-requested();
+    callback hold-started();
     callback switch-mode(string);
     // Theme controls
     callback toggle-palette(int);
@@ -98,8 +101,18 @@ export component RightInspector inherits Rectangle {
     // Form submit
     callback submit-composer();
     callback submit-edit-trx();
+    callback nominal-changed(string);
 
     property <[string]> month-names: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    property <bool> wa-qa-copied: false;
+
+    Timer {
+        interval: 1600ms;
+        running: root.wa-qa-copied;
+        triggered() => {
+            root.wa-qa-copied = false;
+        }
+    }
 
     background: root.is-desktop ? Theme.surface : Theme.surface;
     border-top-left-radius: root.is-desktop ? 0px : 20px;
@@ -121,10 +134,8 @@ export component RightInspector inherits Rectangle {
     }
 
     VerticalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
         padding-top: root.is-desktop ? 14px : 10px;
-        padding-bottom: root.is-desktop ? 14px : 18px;
+        padding-bottom: 0px;
         spacing: 14px;
 
         // Mobile bottom-sheet grab handle
@@ -144,6 +155,8 @@ export component RightInspector inherits Rectangle {
         // Quiet header bar
         HorizontalLayout {
             vertical-stretch: 0;
+            padding-left: 16px;
+            padding-right: 16px;
             spacing: 6px;
             Text {
                 horizontal-stretch: 1;
@@ -235,6 +248,8 @@ export component RightInspector inherits Rectangle {
 
             VerticalLayout {
                 spacing: 14px;
+                padding-left: 16px;
+                padding-right: root.is-desktop ? 20px : 16px;
                 padding-bottom: 24px;
                 alignment: start;
 
@@ -475,21 +490,42 @@ export component RightInspector inherits Rectangle {
                             Rectangle {
                                 horizontal-stretch: 1;
                                 height: 54px;
+                                y: qa3-ta.pressed ? 1px : 0px;
                                 border-radius: 11px;
-                                background: qa3-ta.has-hover ? Theme.surface-3 : Theme.surface-2;
+                                background: root.wa-qa-copied
+                                    ? Theme.income-bg
+                                    : (qa3-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
                                 border-width: 1px;
-                                border-color: Theme.border.with-alpha(0.45);
-                                animate background { duration: Theme.t-fast; }
+                                border-color: root.wa-qa-copied
+                                    ? Theme.income-border
+                                    : Theme.border.with-alpha(0.45);
+                                animate background, border-color { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : 90ms; }
                                 VerticalLayout {
                                     alignment: center;
                                     spacing: 4px;
                                     HorizontalLayout {
                                         alignment: center;
-                                        Icon { name: "whatsapp"; size: 15px; tint: Theme.income; }
+                                        if !root.wa-qa-copied : Icon { name: "whatsapp"; size: 15px; tint: Theme.income; }
+                                        if root.wa-qa-copied : CheckmarkDraw { size: 15px; stroke-width: 2.5px; tint: Theme.income-strong; duration-ms: 200; }
                                     }
-                                    Text { text: "Pengingat WA"; font-size: 11px; font-weight: 600; color: Theme.text-main; horizontal-alignment: center; }
+                                    Text {
+                                        text: root.wa-qa-copied
+                                            ? (root.unpaid-member-count > 0 ? "Tersalin ke WA" : "Semua Lunas")
+                                            : "Pengingat WA";
+                                        font-size: 11px;
+                                        font-weight: root.wa-qa-copied ? 700 : 600;
+                                        color: root.wa-qa-copied ? Theme.income-strong : Theme.text-main;
+                                        horizontal-alignment: center;
+                                    }
                                 }
-                                qa3-ta := TouchArea { mouse-cursor: pointer; clicked => { root.open-dues-reminder(); } }
+                                qa3-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.wa-qa-copied = true;
+                                        root.open-dues-reminder();
+                                    }
+                                }
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
@@ -591,7 +627,7 @@ export component RightInspector inherits Rectangle {
                     }
 
                     Text {
-                        text: "GAYA LATAR AMBIENT";
+                        text: "GAYA LATAR KANVAS";
                         font-family: Theme.font-mono;
                         font-size: 10.5px;
                         font-weight: 600;
@@ -603,30 +639,66 @@ export component RightInspector inherits Rectangle {
                         spacing: 6px;
                         HorizontalLayout {
                             spacing: 6px;
-                            for st[idx] in [
-                                { label: "Aurora", id: 0 },
-                                { label: "Mesh Glow", id: 1 },
-                                { label: "Dot Matrix", id: 2 },
-                            ] : Rectangle {
+                            for st in [
+                                { label: "Polos", id: 1 },
+                                { label: "Dot Matrix", id: 0 },
+                                { label: "Kisi Grid", id: 2 },
+                            ] : row1-item := Rectangle {
+                                property <bool> is-selected: st.id == 1
+                                    ? (!Theme.ambient-enabled || Theme.ambient-style == 1)
+                                    : (Theme.ambient-enabled && Theme.ambient-style == st.id);
                                 horizontal-stretch: 1;
-                                height: 30px;
+                                height: 32px;
                                 border-radius: 8px;
-                                background: Theme.ambient-enabled && Theme.ambient-style == st.id
+                                background: self.is-selected
                                     ? Theme.accent-tint
                                     : (ast1-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
                                 border-width: 1px;
-                                border-color: Theme.ambient-enabled && Theme.ambient-style == st.id
+                                border-color: self.is-selected
                                     ? Theme.accent-border
-                                    : transparent;
+                                    : Theme.border.with-alpha(0.45);
                                 animate background, border-color { duration: Theme.t-fast; }
-                                Text {
-                                    text: st.label;
-                                    font-size: 11px;
-                                    font-weight: Theme.ambient-enabled && Theme.ambient-style == st.id ? 700 : 500;
-                                    color: Theme.ambient-enabled && Theme.ambient-style == st.id ? Theme.accent-strong : Theme.text-main;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    overflow: elide;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 5px;
+                                    padding-left: 6px;
+                                    padding-right: 6px;
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 12px;
+                                        height: 12px;
+                                        border-radius: 3px;
+                                        background: Theme.bg;
+                                        border-width: 1px;
+                                        border-color: Theme.border-strong.with-alpha(0.65);
+                                        clip: true;
+                                        if st.id == 0 : Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: Theme.dark-mode
+                                                ? @image-url("../../assets/dot-grid-dark.png")
+                                                : @image-url("../../assets/dot-grid-light.png");
+                                            horizontal-tiling: repeat;
+                                            vertical-tiling: repeat;
+                                        }
+                                        if st.id == 2 : Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: Theme.dark-mode
+                                                ? @image-url("../../assets/grid-paper-dark.png")
+                                                : @image-url("../../assets/grid-paper-light.png");
+                                            horizontal-tiling: repeat;
+                                            vertical-tiling: repeat;
+                                        }
+                                    }
+                                    Text {
+                                        text: st.label;
+                                        font-size: 10.5px;
+                                        font-weight: row1-item.is-selected ? 700 : 500;
+                                        color: row1-item.is-selected ? Theme.accent-strong : Theme.text-main;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
                                 }
                                 ast1-ta := TouchArea {
                                     mouse-cursor: pointer;
@@ -637,28 +709,55 @@ export component RightInspector inherits Rectangle {
                         HorizontalLayout {
                             spacing: 6px;
                             for st in [
-                                { label: "Horizon", id: 3 },
-                                { label: "Prisma", id: 4 },
-                            ] : Rectangle {
+                                { label: "Garis Halus", id: 3 },
+                                { label: "Aurora", id: 4 },
+                            ] : row2-item := Rectangle {
+                                property <bool> is-selected: Theme.ambient-enabled && Theme.ambient-style == st.id;
                                 horizontal-stretch: 1;
-                                height: 30px;
+                                height: 32px;
                                 border-radius: 8px;
-                                background: Theme.ambient-enabled && Theme.ambient-style == st.id
+                                background: self.is-selected
                                     ? Theme.accent-tint
                                     : (ast2-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
                                 border-width: 1px;
-                                border-color: Theme.ambient-enabled && Theme.ambient-style == st.id
+                                border-color: self.is-selected
                                     ? Theme.accent-border
-                                    : transparent;
+                                    : Theme.border.with-alpha(0.45);
                                 animate background, border-color { duration: Theme.t-fast; }
-                                Text {
-                                    text: st.label;
-                                    font-size: 11px;
-                                    font-weight: Theme.ambient-enabled && Theme.ambient-style == st.id ? 700 : 500;
-                                    color: Theme.ambient-enabled && Theme.ambient-style == st.id ? Theme.accent-strong : Theme.text-main;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                    overflow: elide;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    Rectangle {
+                                        y: (parent.height - self.height) / 2;
+                                        width: 12px;
+                                        height: 12px;
+                                        border-radius: 3px;
+                                        background: st.id == 4
+                                            ? @linear-gradient(135deg, Theme.hybrid-brand 0%, Theme.hybrid-spot 100%)
+                                            : Theme.bg;
+                                        border-width: 1px;
+                                        border-color: Theme.border-strong.with-alpha(0.65);
+                                        clip: true;
+                                        if st.id == 3 : Image {
+                                            width: 100%;
+                                            height: 100%;
+                                            source: Theme.dark-mode
+                                                ? @image-url("../../assets/diag-hatch-dark.png")
+                                                : @image-url("../../assets/diag-hatch-light.png");
+                                            horizontal-tiling: repeat;
+                                            vertical-tiling: repeat;
+                                        }
+                                    }
+                                    Text {
+                                        text: st.label;
+                                        font-size: 11px;
+                                        font-weight: row2-item.is-selected ? 700 : 500;
+                                        color: row2-item.is-selected ? Theme.accent-strong : Theme.text-main;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
                                 }
                                 ast2-ta := TouchArea {
                                     mouse-cursor: pointer;
@@ -682,7 +781,6 @@ export component RightInspector inherits Rectangle {
                         for sw[idx] in [
                             { label: "Mode Gelap", on: Theme.dark-mode },
                             { label: "Mode Privasi (Mask)", on: Theme.privacy-mode },
-                            { label: "Ambient Aurora", on: Theme.ambient-enabled },
                             { label: "Gerak Ringan", on: Theme.reduced-motion },
                             { label: "Kasi Tampil", on: root.kasi-visible },
                         ] : Rectangle {
@@ -723,8 +821,7 @@ export component RightInspector inherits Rectangle {
                                 clicked => {
                                     if (idx == 0) { root.toggle-dark-mode(); }
                                     else if (idx == 1) { root.toggle-privacy-mode(); }
-                                    else if (idx == 2) { root.toggle-ambient(); }
-                                    else if (idx == 3) { root.toggle-reduced-motion(); }
+                                    else if (idx == 2) { root.toggle-reduced-motion(); }
                                     else { root.kasi-action-hide(); }
                                 }
                             }
@@ -949,6 +1046,7 @@ export component RightInspector inherits Rectangle {
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.border.with-alpha(0.6);
+                        clip: true;
                         VerticalLayout {
                             padding-left: 12px;
                             padding-right: 12px;
@@ -969,7 +1067,17 @@ export component RightInspector inherits Rectangle {
                                     padding-bottom: 8px;
                                     spacing: 8px;
                                     Text { width: 88px; text: kv.k; font-size: 11.5px; color: Theme.text-faint; }
-                                    Text { horizontal-stretch: 1; text: kv.v; font-size: 11.5px; font-weight: 600; color: Theme.text-main; wrap: word-wrap; horizontal-alignment: right; }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        text: kv.v;
+                                        font-family: idx == 0 ? Theme.font-mono : Theme.font-sans;
+                                        font-size: idx == 0 ? 10.5px : 11.5px;
+                                        font-weight: 600;
+                                        color: Theme.text-main;
+                                        wrap: idx == 0 ? char-wrap : word-wrap;
+                                        horizontal-alignment: right;
+                                    }
                                 }
                             }
                         }
@@ -1065,25 +1173,40 @@ export component RightInspector inherits Rectangle {
                                 spacing: 6px;
                                 if root.rec-has-attachment : Rectangle {
                                     horizontal-stretch: 1; height: 30px; border-radius: 8px;
-                                    background: dl-att-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                    background: dl-att-ta.has-hover && !root.attachment-busy ? Theme.surface-3 : Theme.surface;
                                     border-width: 0px;
-                                    Text { text: "Unduh"; font-size: 11px; font-weight: 600; color: Theme.text-main; horizontal-alignment: center; vertical-alignment: center; }
-                                    dl-att-ta := TouchArea { mouse-cursor: pointer; clicked => { root.download-attachment(); } }
+                                    opacity: root.attachment-busy ? 0.55 : 1.0;
+                                    Text { text: root.attachment-busy ? "Memproses…" : "Unduh"; font-size: 11px; font-weight: 600; color: Theme.text-main; horizontal-alignment: center; vertical-alignment: center; }
+                                    dl-att-ta := TouchArea {
+                                        enabled: !root.attachment-busy;
+                                        mouse-cursor: !root.attachment-busy ? pointer : default;
+                                        clicked => { root.download-attachment(); }
+                                    }
                                 }
                                 if root.is-admin && !root.rec-is-pending : Rectangle {
                                     horizontal-stretch: 1; height: 30px; border-radius: 8px;
                                     background: Theme.accent-tint;
                                     border-width: 0px;
-                                    Text { text: root.rec-has-attachment ? "Ganti" : "Unggah Bukti"; font-size: 11px; font-weight: 600; color: Theme.accent-strong; horizontal-alignment: center; vertical-alignment: center; }
-                                    TouchArea { mouse-cursor: pointer; clicked => { root.upload-attachment(); } }
+                                    opacity: root.attachment-busy ? 0.55 : 1.0;
+                                    Text { text: root.attachment-busy ? "Memproses…" : (root.rec-has-attachment ? "Ganti" : "Unggah Bukti"); font-size: 11px; font-weight: 600; color: Theme.accent-strong; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea {
+                                        enabled: !root.attachment-busy;
+                                        mouse-cursor: !root.attachment-busy ? pointer : default;
+                                        clicked => { root.upload-attachment(); }
+                                    }
                                 }
                                 if root.is-admin && root.rec-has-attachment : Rectangle {
                                     horizontal-stretch: 0;
                                     width: 34px; height: 30px; border-radius: 8px;
-                                    background: del-att-ta.has-hover ? Theme.danger-bg.darker(0.06) : Theme.danger-bg;
+                                    background: del-att-ta.has-hover && !root.attachment-busy ? Theme.danger-bg.darker(0.06) : Theme.danger-bg;
                                     border-width: 0px;
+                                    opacity: root.attachment-busy ? 0.55 : 1.0;
                                     Icon { x: 10px; y: 8px; name: "trash"; size: 13px; tint: Theme.danger-strong; }
-                                    del-att-ta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-attachment(); } }
+                                    del-att-ta := TouchArea {
+                                        enabled: !root.attachment-busy;
+                                        mouse-cursor: !root.attachment-busy ? pointer : default;
+                                        clicked => { root.delete-attachment(); }
+                                    }
                                 }
                             }
                         }
@@ -1274,7 +1397,7 @@ export component RightInspector inherits Rectangle {
                         }
                     }
 
-                    // Borderless 3x4 Clickable 12-Month Passbook Pills with Phosphor check
+                    // Borderless 3x4 Clickable 12-Month Passbook Pills with Lucide check
                     if root.mem-cells.length >= 12 : VerticalLayout {
                         vertical-stretch: 0;
                         spacing: 6px;
@@ -1590,15 +1713,16 @@ export component RightInspector inherits Rectangle {
                             font-family: Theme.font-mono;
                             input-type: Theme.privacy-mode ? InputType.password : InputType.text;
                             text <=> root.form-nominal;
-                            placeholder-text: "10000";
+                            placeholder-text: "10.000";
+                            edited(v) => { root.nominal-changed(v); }
                         }
                         HorizontalLayout {
                             spacing: 5px;
                             for qn in [
-                                { label: "10rb", val: "10000" },
-                                { label: "20rb", val: "20000" },
-                                { label: "50rb", val: "50000" },
-                                { label: "100rb", val: "100000" },
+                                { label: "10rb", val: "10.000" },
+                                { label: "20rb", val: "20.000" },
+                                { label: "50rb", val: "50.000" },
+                                { label: "100rb", val: "100.000" },
                             ] : Rectangle {
                                 horizontal-stretch: 1;
                                 height: 26px;
@@ -1620,7 +1744,10 @@ export component RightInspector inherits Rectangle {
                                 }
                                 qn-ta := TouchArea {
                                     mouse-cursor: pointer;
-                                    clicked => { root.form-nominal = qn.val; }
+                                    clicked => {
+                                        root.form-nominal = qn.val;
+                                        root.nominal-changed(qn.val);
+                                    }
                                 }
                             }
                         }
@@ -1692,13 +1819,26 @@ export component RightInspector inherits Rectangle {
                         wrap: word-wrap;
                     }
 
-                    LiquidSaveButton {
-                        label: root.mode == "edit-trx" ? "Simpan Perubahan" : (root.form-is-bulk ? "Simpan Massal" : "Simpan Transaksi");
-                        saving-label: "Menyimpan...";
-                        done-label: "Tersimpan";
-                        destructive: false;
-                        state: root.liquid-save-state;
-                        clicked => {
+                    HoldToConfirmButton {
+                        property <bool> is-outflow: !root.form-is-bulk && !root.form-is-income;
+                        height: 40px;
+                        corner-radius: 11px;
+                        hold-ms: 650;
+                        label: root.mode == "edit-trx"
+                            ? "Tahan · Simpan Koreksi"
+                            : (root.form-is-bulk ? "Tahan · Simpan Massal" : "Tahan · Simpan Transaksi");
+                        hold-label: "Menahan…";
+                        busy-label: "Menyimpan…";
+                        icon-name: self.is-outflow ? "send" : "check-circle";
+                        accent-color: self.is-outflow ? Theme.outflow : Theme.accent;
+                        hover-color: self.is-outflow ? Theme.outflow-strong : Theme.accent-strong;
+                        ink-color: self.is-outflow ? (Theme.dark-mode ? #24060D : #FFFFFF) : Theme.accent-ink;
+                        track-color: self.is-outflow ? Theme.outflow-bg : Theme.accent-tint;
+                        border-tint: self.is-outflow ? Theme.outflow-border : Theme.accent-border;
+                        busy: root.liquid-save-state == 1;
+                        reset-nonce: root.form-error-nonce;
+                        hold-started => { root.hold-started(); }
+                        confirmed => {
                             if (root.mode == "edit-trx") {
                                 root.submit-edit-trx();
                             } else {

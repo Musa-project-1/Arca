@@ -7,6 +7,8 @@ export component CashReportView inherits VerticalLayout {
     in property <bool> cascade-entered: true;
     in property <bool> is-desktop: true;
     in property <bool> ledger-ready: true;
+    in property <int> export-csv-done-nonce: 0;
+    in property <int> print-html-done-nonce: 0;
     in property <string> month-label: "Desember 2026";
     in property <string> opening-text: "Rp 0";
     in property <string> income-text: "Rp 0";
@@ -107,6 +109,8 @@ export component CashReportView inherits VerticalLayout {
                         done-label: "Terunduh";
                         icon-name: "download";
                         chip-enabled: root.ledger-ready && !root.has-errors;
+                        manual-confirm: true;
+                        done-nonce: root.export-csv-done-nonce;
                         clicked => { if (root.ledger-ready && !root.has-errors) { root.export-csv(); } }
                     }
 
@@ -118,6 +122,8 @@ export component CashReportView inherits VerticalLayout {
                         icon-name: "print";
                         primary: true;
                         chip-enabled: root.ledger-ready && !root.has-errors;
+                        manual-confirm: true;
+                        done-nonce: root.print-html-done-nonce;
                         clicked => { if (root.ledger-ready && !root.has-errors) { root.print-html(); } }
                     }
                 }
@@ -190,6 +196,8 @@ export component CashReportView inherits VerticalLayout {
                             hover-bg: Theme.surface-3;
                             icon-tint: Theme.text-main;
                             chip-enabled: root.ledger-ready && !root.has-errors;
+                            manual-confirm: true;
+                            done-nonce: root.export-csv-done-nonce;
                             clicked => { if (root.ledger-ready && !root.has-errors) { root.export-csv(); } }
                         }
                         DownloadActionChip {
@@ -200,6 +208,8 @@ export component CashReportView inherits VerticalLayout {
                             chip-height: 34px;
                             corner-radius: 9px;
                             chip-enabled: root.ledger-ready && !root.has-errors;
+                            manual-confirm: true;
+                            done-nonce: root.print-html-done-nonce;
                             clicked => { if (root.ledger-ready && !root.has-errors) { root.print-html(); } }
                         }
                     }
@@ -223,44 +233,15 @@ export component CashReportView inherits VerticalLayout {
                     }
                 }
 
-                // Desktop: 4 borderless summary tiles in a row
-                if root.is-desktop : HorizontalLayout {
-                    spacing: 10px;
-                    for item in [
-                        { label: "Saldo Awal", val: root.opening-text, tone: 0 },
-                        { label: "Pemasukan", val: root.income-text, tone: 1 },
-                        { label: "Pengeluaran", val: root.expense-text, tone: 3 },
-                        { label: "Saldo Akhir", val: root.closing-text, tone: 2 },
-                    ] : Rectangle {
-                        horizontal-stretch: 1;
-                        height: 62px;
-                        border-radius: 11px;
-                        background: Theme.surface-2;
-                        VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            alignment: center;
-                            spacing: 4px;
-                            Text { text: item.label; font-size: 11.5px; font-weight: 500; color: Theme.text-muted; }
-                            Text {
-                                text: Theme.privacy-mode ? "Rp ••••••" : item.val;
-                                font-family: Theme.font-mono;
-                                font-size: 13.5px;
-                                font-weight: 600;
-                                color: item.tone == 1
-                                    ? Theme.income-strong
-                                    : (item.tone == 2
-                                        ? Theme.accent-strong
-                                        : (item.tone == 3 ? Theme.outflow-strong : Theme.text-main));
-                                overflow: elide;
-                            }
-                        }
-                    }
-                }
-
                 // Mobile: 2×2 borderless summary tiles
                 if !root.is-desktop : VerticalLayout {
                     spacing: 8px;
+                    Text {
+                        text: "Ringkasan " + root.month-label;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                    }
                     HorizontalLayout {
                         spacing: 8px;
                         Rectangle {
@@ -314,9 +295,89 @@ export component CashReportView inherits VerticalLayout {
                 }
             }
 
-            // ── DESKTOP: Unified Ledger Table ───────────────────────────────
-            if root.is-desktop : Rectangle { height: 1px; background: Theme.border.with-alpha(0.6); }
+            // ── DESKTOP: Sleek Single-Row Accounting Period Strip ───────────
+            if root.is-desktop : Rectangle {
+                background: Theme.surface-2.with-alpha(0.55);
+                Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border.with-alpha(0.6); }
+                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.border.with-alpha(0.55); }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    spacing: 16px;
+                    alignment: space-between;
 
+                    Text {
+                        horizontal-stretch: 0;
+                        text: "Periode " + root.month-label;
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        horizontal-stretch: 1;
+                        alignment: end;
+                        spacing: 16px;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Saldo Awal"; font-size: 11.5px; font-weight: 500; color: Theme.text-muted; vertical-alignment: center; }
+                            Text {
+                                text: Theme.privacy-mode ? "Rp ••••••" : root.opening-text;
+                                font-family: Theme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                color: Theme.text-main;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle { y: (parent.height - self.height) / 2; width: 1px; height: 20px; background: Theme.border.with-alpha(0.6); }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Masuk"; font-size: 11.5px; font-weight: 500; color: Theme.text-muted; vertical-alignment: center; }
+                            Text {
+                                text: Theme.privacy-mode ? "Rp ••••••" : root.income-text;
+                                font-family: Theme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                color: Theme.income-strong;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle { y: (parent.height - self.height) / 2; width: 1px; height: 20px; background: Theme.border.with-alpha(0.6); }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Keluar"; font-size: 11.5px; font-weight: 500; color: Theme.text-muted; vertical-alignment: center; }
+                            Text {
+                                text: Theme.privacy-mode ? "Rp ••••••" : root.expense-text;
+                                font-family: Theme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                color: Theme.outflow-strong;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle { y: (parent.height - self.height) / 2; width: 1px; height: 20px; background: Theme.border.with-alpha(0.6); }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: "Saldo Akhir"; font-size: 11.5px; font-weight: 500; color: Theme.text-muted; vertical-alignment: center; }
+                            Text {
+                                text: Theme.privacy-mode ? "Rp ••••••" : root.closing-text;
+                                font-family: Theme.font-mono;
+                                font-size: 12.5px;
+                                font-weight: 700;
+                                color: Theme.accent-strong;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── DESKTOP: Unified Ledger Table ───────────────────────────────
             if root.is-desktop : VerticalLayout {
                 padding: 0px;
                 spacing: 0px;
@@ -332,9 +393,9 @@ export component CashReportView inherits VerticalLayout {
                         Text { width: 28px; text: "NO"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; vertical-alignment: center; }
                         Text { width: 92px; text: "TANGGAL"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; vertical-alignment: center; }
                         Text { horizontal-stretch: 1; text: "KETERANGAN"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; vertical-alignment: center; }
-                        Text { width: 96px; text: "MASUK"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; horizontal-alignment: right; vertical-alignment: center; }
-                        Text { width: 96px; text: "KELUAR"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; horizontal-alignment: right; vertical-alignment: center; }
-                        Text { width: 106px; text: "SALDO"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 138px; text: "MASUK"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 138px; text: "KELUAR"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { width: 146px; text: "SALDO"; font-family: Theme.font-mono; font-size: 10.5px; font-weight: 600; letter-spacing: 0.7px; color: Theme.text-faint; horizontal-alignment: right; vertical-alignment: center; }
                     }
                 }
 
@@ -402,26 +463,29 @@ export component CashReportView inherits VerticalLayout {
                             }
                         }
                         Text {
-                            width: 96px;
+                            width: 138px;
                             text: Theme.privacy-mode && r.inflow-text != "—" ? "Rp •••" : r.inflow-text;
                             font-family: Theme.font-mono; font-size: 12px; font-weight: 600;
                             color: r.inflow-text == "—" ? Theme.text-faint : Theme.income-strong;
                             horizontal-alignment: right; vertical-alignment: center;
+                            overflow: elide;
                         }
                         // Rose-red outflow + true minus (distinct from vermilion danger)
                         Text {
-                            width: 96px;
+                            width: 138px;
                             text: Theme.privacy-mode && r.outflow-text != "—" ? "Rp •••" : r.outflow-text;
                             font-family: Theme.font-mono; font-size: 12px; font-weight: 600;
                             color: r.outflow-text == "—" ? Theme.text-faint : Theme.outflow-strong;
                             horizontal-alignment: right; vertical-alignment: center;
+                            overflow: elide;
                         }
                         Text {
-                            width: 106px;
+                            width: 146px;
                             text: Theme.privacy-mode ? "Rp •••" : r.balance-text;
                             font-family: Theme.font-mono; font-size: 12px; font-weight: 600;
                             color: Theme.text-main;
                             horizontal-alignment: right; vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
                 }

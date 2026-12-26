@@ -1,6 +1,6 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "../tokens.slint";
-import { Icon } from "../icons.slint";
+import { BrandLogo, Icon } from "../icons.slint";
 import { FinkasInput, FinkasToggle, KineticCard, SlidingPillBar } from "../motion.slint";
 
 component SettingBtn inherits Rectangle {
@@ -18,7 +18,7 @@ component SettingBtn inherits Rectangle {
         : (ta.has-hover ? Theme.surface-3 : Theme.surface-2);
     border-width: !root.enabled-btn ? 1px : 0px;
     border-color: Theme.border.with-alpha(0.55);
-    opacity: root.enabled-btn ? 1.0 : 0.48;
+    opacity: root.enabled-btn ? 1.0 : 0.72;
     animate background { duration: Theme.t-fast; }
 
     HorizontalLayout {
@@ -219,9 +219,159 @@ component SettingToggleRow inherits Rectangle {
     }
 }
 
+component PaletteSwatchCard inherits Rectangle {
+    in property <string> label: "";
+    in property <color> side-color: #0C1424;
+    in property <color> hero-color: #1D4ED8;
+    in property <bool> active: false;
+    callback clicked();
+
+    border-radius: 11px;
+    background: root.active
+        ? Theme.accent-tint
+        : (p-ta.has-hover ? Theme.surface-3.with-alpha(0.65) : Theme.surface-2);
+    border-width: root.active ? 1.5px : 1px;
+    border-color: root.active ? Theme.accent-border : Theme.border.with-alpha(0.45);
+    animate background, border-color { duration: Theme.t-fast; }
+
+    VerticalLayout {
+        padding: 7px;
+        spacing: 6px;
+
+        // Compact mini-UI preview frame (sidebar + canvas + accent pill)
+        Rectangle {
+            height: 36px;
+            border-radius: 7px;
+            background: Theme.dark-mode ? #14171F : #F8FAFC;
+            border-width: 1px;
+            border-color: Theme.border.with-alpha(0.55);
+            clip: true;
+
+            // Left sidebar tint
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width * 0.28;
+                height: parent.height;
+                background: root.side-color;
+            }
+            // Right canvas content preview
+            Rectangle {
+                x: parent.width * 0.34;
+                y: 8px;
+                width: parent.width * 0.46;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.border-strong.with-alpha(0.45);
+            }
+            Rectangle {
+                x: parent.width * 0.34;
+                y: 19px;
+                width: parent.width * 0.36;
+                height: 9px;
+                border-radius: 4.5px;
+                background: root.hero-color;
+            }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 11.5px;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Theme.accent-strong : Theme.text-main;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    p-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CanvasStyleCard inherits Rectangle {
+    in property <int> style-id: 0;
+    in property <string> label: "";
+    in property <bool> active: false;
+    callback clicked();
+
+    border-radius: 11px;
+    background: root.active
+        ? Theme.accent-tint
+        : (c-ta.has-hover ? Theme.surface-3.with-alpha(0.65) : Theme.surface-2);
+    border-width: root.active ? 1.5px : 1px;
+    border-color: root.active ? Theme.accent-border : Theme.border.with-alpha(0.45);
+    animate background, border-color { duration: Theme.t-fast; }
+
+    VerticalLayout {
+        padding: 6px;
+        spacing: 6px;
+
+        // Real 44px mini canvas thumbnail
+        Rectangle {
+            height: 44px;
+            border-radius: 7px;
+            background: root.style-id == 4
+                ? @linear-gradient(135deg,
+                    Theme.accent.with-alpha(Theme.dark-mode ? 0.32 : 0.16) 0%,
+                    Theme.bg 50%,
+                    Theme.income.with-alpha(Theme.dark-mode ? 0.24 : 0.13) 100%)
+                : Theme.bg;
+            border-width: 1px;
+            border-color: root.active ? Theme.accent-border.with-alpha(0.55) : Theme.border.with-alpha(0.5);
+            clip: true;
+
+            if root.style-id == 0 : Image {
+                width: 100%;
+                height: 100%;
+                source: Theme.dark-mode
+                    ? @image-url("../../assets/dot-grid-dark.png")
+                    : @image-url("../../assets/dot-grid-light.png");
+                horizontal-tiling: repeat;
+                vertical-tiling: repeat;
+            }
+            if root.style-id == 2 : Image {
+                width: 100%;
+                height: 100%;
+                source: Theme.dark-mode
+                    ? @image-url("../../assets/grid-paper-dark.png")
+                    : @image-url("../../assets/grid-paper-light.png");
+                horizontal-tiling: repeat;
+                vertical-tiling: repeat;
+            }
+            if root.style-id == 3 : Image {
+                width: 100%;
+                height: 100%;
+                source: Theme.dark-mode
+                    ? @image-url("../../assets/diag-hatch-dark.png")
+                    : @image-url("../../assets/diag-hatch-light.png");
+                horizontal-tiling: repeat;
+                vertical-tiling: repeat;
+            }
+        }
+
+        Text {
+            text: root.label;
+            font-size: 11px;
+            font-weight: root.active ? 700 : 500;
+            color: root.active ? Theme.accent-strong : Theme.text-main;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    c-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component SettingsView inherits VerticalLayout {
     in property <bool> cascade-entered: true;
     in property <bool> is-desktop: true;
+    in property <bool> is-android: false;
+    in property <bool> haptics-enabled: true;
     in property <bool> is-admin: false;
     in property <string> active-group-name: "";
 
@@ -247,7 +397,7 @@ export component SettingsView inherits VerticalLayout {
 
     // About & Updates
     in property <string> vault-mode: "os-keyring";
-    in property <string> update-status-text: "Versi terpasang: Finkas v2.1.4";
+    in property <string> update-status-text: "Versi terpasang: Finkas v2.1.6";
     in property <string> update-notes: "";
     in property <bool> update-available: false;
     in property <bool> update-checking: false;
@@ -259,6 +409,7 @@ export component SettingsView inherits VerticalLayout {
     callback toggle-privacy();
     callback toggle-auto-privacy-blur();
     callback toggle-reduced-motion();
+    callback toggle-haptics-enabled();
     callback toggle-ambient();
     callback select-ambient-style(int);
     callback toggle-show-splash-screen();
@@ -380,7 +531,7 @@ export component SettingsView inherits VerticalLayout {
         }
     }
 
-    // ── 1. Tampilan, Animasi & Privasi ────────────────────────────────────────
+    // ── 1. Tampilan & Kanvas ──────────────────────────────────────────────────
     KineticCard {
         entered: root.cascade-entered;
         stagger-index: 0;
@@ -389,349 +540,12 @@ export component SettingsView inherits VerticalLayout {
             spacing: 16px;
 
             Text {
-                text: "Tampilan, Animasi & Privasi";
+                text: "Tampilan & Kanvas";
                 font-family: Theme.font-display;
                 font-size: 16px;
                 font-weight: 700;
                 letter-spacing: -0.3px;
                 color: Theme.text-main;
-            }
-
-            // Palette swatches (borderless calm fills)
-            VerticalLayout {
-                spacing: 7px;
-                Text {
-                    text: "Palet Warna";
-                    font-size: 12px;
-                    font-weight: 600;
-                    color: Theme.text-muted;
-                }
-                if root.is-desktop : HorizontalLayout {
-                    spacing: 8px;
-                    for p[idx] in [
-                        { label: "Cobalt Anchor", side: #0C1424, hero: #1D4ED8 },
-                        { label: "Warm Emerald", side: #EBE6DD, hero: #0E6245 },
-                        { label: "Obsidian Card", side: #F6F8FB, hero: #11131B },
-                        { label: "Indigo Pulse", side: #111026, hero: #4338CA },
-                    ] : Rectangle {
-                        horizontal-stretch: 1;
-                        height: 44px;
-                        border-radius: 10px;
-                        background: Theme.palette-index == idx ? Theme.accent-tint : (pd-ta.has-hover ? Theme.surface-3.with-alpha(0.65) : Theme.surface-2);
-                        border-width: Theme.palette-index == idx ? 1.5px : 1px;
-                        border-color: Theme.palette-index == idx ? Theme.accent : Theme.border.with-alpha(0.5);
-                        animate background, border-color { duration: Theme.t-fast; }
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 8px;
-                            padding-left: 8px;
-                            padding-right: 8px;
-                            Rectangle {
-                                y: (parent.height - 14px) / 2;
-                                width: 23px;
-                                height: 14px;
-                                background: transparent;
-                                Rectangle {
-                                    x: 0px;
-                                    y: 0.5px;
-                                    width: 13px;
-                                    height: 13px;
-                                    border-radius: 6.5px;
-                                    background: p.side;
-                                    border-width: 1px;
-                                    border-color: Theme.border-strong;
-                                }
-                                Rectangle {
-                                    x: 9.5px;
-                                    y: 0.5px;
-                                    width: 13px;
-                                    height: 13px;
-                                    border-radius: 6.5px;
-                                    background: p.hero;
-                                    border-width: 1px;
-                                    border-color: Theme.surface;
-                                }
-                            }
-                            Text {
-                                text: p.label;
-                                font-size: 12px;
-                                font-weight: Theme.palette-index == idx ? 700 : 500;
-                                color: Theme.palette-index == idx ? Theme.accent-strong : Theme.text-main;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-                        pd-ta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.select-palette(idx); }
-                        }
-                    }
-                }
-                if !root.is-desktop : VerticalLayout {
-                    spacing: 6px;
-                    HorizontalLayout {
-                        spacing: 6px;
-                        for p[idx] in [
-                            { label: "Cobalt Anchor", side: #0C1424, hero: #1D4ED8, pid: 0 },
-                            { label: "Warm Emerald", side: #EBE6DD, hero: #0E6245, pid: 1 },
-                        ] : Rectangle {
-                            horizontal-stretch: 1;
-                            height: 44px;
-                            border-radius: 10px;
-                            background: Theme.palette-index == p.pid ? Theme.accent-tint : Theme.surface-2;
-                            border-width: Theme.palette-index == p.pid ? 1.5px : 1px;
-                            border-color: Theme.palette-index == p.pid ? Theme.accent : Theme.border.with-alpha(0.5);
-                            animate background, border-color { duration: Theme.t-fast; }
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 7px;
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                Rectangle {
-                                    y: (parent.height - 14px) / 2;
-                                    width: 23px;
-                                    height: 14px;
-                                    background: transparent;
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0.5px;
-                                        width: 13px;
-                                        height: 13px;
-                                        border-radius: 6.5px;
-                                        background: p.side;
-                                        border-width: 1px;
-                                        border-color: Theme.border-strong;
-                                    }
-                                    Rectangle {
-                                        x: 9.5px;
-                                        y: 0.5px;
-                                        width: 13px;
-                                        height: 13px;
-                                        border-radius: 6.5px;
-                                        background: p.hero;
-                                        border-width: 1px;
-                                        border-color: Theme.surface;
-                                    }
-                                }
-                                Text { text: p.label; font-size: 11.5px; font-weight: Theme.palette-index == p.pid ? 700 : 500; color: Theme.palette-index == p.pid ? Theme.accent-strong : Theme.text-main; vertical-alignment: center; overflow: elide; }
-                            }
-                            TouchArea { mouse-cursor: pointer; clicked => { root.select-palette(p.pid); } }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        for p[idx] in [
-                            { label: "Obsidian Card", side: #F6F8FB, hero: #11131B, pid: 2 },
-                            { label: "Indigo Pulse", side: #111026, hero: #4338CA, pid: 3 },
-                        ] : Rectangle {
-                            horizontal-stretch: 1;
-                            height: 44px;
-                            border-radius: 10px;
-                            background: Theme.palette-index == p.pid ? Theme.accent-tint : Theme.surface-2;
-                            border-width: Theme.palette-index == p.pid ? 1.5px : 1px;
-                            border-color: Theme.palette-index == p.pid ? Theme.accent : Theme.border.with-alpha(0.5);
-                            animate background, border-color { duration: Theme.t-fast; }
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 7px;
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                Rectangle {
-                                    y: (parent.height - 14px) / 2;
-                                    width: 23px;
-                                    height: 14px;
-                                    background: transparent;
-                                    Rectangle {
-                                        x: 0px;
-                                        y: 0.5px;
-                                        width: 13px;
-                                        height: 13px;
-                                        border-radius: 6.5px;
-                                        background: p.side;
-                                        border-width: 1px;
-                                        border-color: Theme.border-strong;
-                                    }
-                                    Rectangle {
-                                        x: 9.5px;
-                                        y: 0.5px;
-                                        width: 13px;
-                                        height: 13px;
-                                        border-radius: 6.5px;
-                                        background: p.hero;
-                                        border-width: 1px;
-                                        border-color: Theme.surface;
-                                    }
-                                }
-                                Text { text: p.label; font-size: 11.5px; font-weight: Theme.palette-index == p.pid ? 700 : 500; color: Theme.palette-index == p.pid ? Theme.accent-strong : Theme.text-main; vertical-alignment: center; overflow: elide; }
-                            }
-                            TouchArea { mouse-cursor: pointer; clicked => { root.select-palette(p.pid); } }
-                        }
-                    }
-                }
-            }
-
-            // Ambient Background Style Selector (5 styles)
-            VerticalLayout {
-                spacing: 8px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: "Gaya Latar Ambient";
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: Theme.text-muted;
-                        vertical-alignment: center;
-                    }
-                    Text {
-                        text: Theme.ambient-enabled ? "Aktif" : "Nonaktif · klik untuk aktifkan";
-                        font-size: 11px;
-                        color: Theme.text-faint;
-                        vertical-alignment: center;
-                    }
-                }
-
-                if root.is-desktop : HorizontalLayout {
-                    spacing: 8px;
-                    for st in [
-                        { id: 0, label: "Aurora", c1: #0047E0, c2: #10B981 },
-                        { id: 1, label: "Mesh Glow", c1: #0047E0, c2: #E11D48 },
-                        { id: 2, label: "Dot Matrix", c1: #64748B, c2: #0047E0 },
-                        { id: 3, label: "Horizon", c1: #38BDF8, c2: #0047E0 },
-                        { id: 4, label: "Prisma", c1: #8B5CF6, c2: #10B981 },
-                    ] : Rectangle {
-                        horizontal-stretch: 1;
-                        height: 38px;
-                        border-radius: 10px;
-                        background: Theme.ambient-enabled && Theme.ambient-style == st.id
-                            ? Theme.accent-tint
-                            : (sa-ta.has-hover ? Theme.surface-3 : Theme.surface-2);
-                        border-width: 1px;
-                        border-color: Theme.ambient-enabled && Theme.ambient-style == st.id
-                            ? Theme.accent-border
-                            : Theme.border.with-alpha(0.45);
-                        animate background, border-color { duration: Theme.t-fast; }
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            spacing: 7px;
-                            alignment: center;
-                            Rectangle {
-                                y: (parent.height - self.height) / 2;
-                                horizontal-stretch: 0;
-                                width: 12px;
-                                height: 12px;
-                                border-radius: 6px;
-                                background: @linear-gradient(135deg, st.c1 0%, st.c2 100%);
-                                border-width: 1px;
-                                border-color: Theme.surface;
-                            }
-                            Text {
-                                text: st.label;
-                                font-size: 11.5px;
-                                font-weight: Theme.ambient-enabled && Theme.ambient-style == st.id ? 700 : 500;
-                                color: Theme.ambient-enabled && Theme.ambient-style == st.id ? Theme.accent-strong : Theme.text-main;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                        }
-                        sa-ta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.select-ambient-style(st.id); }
-                        }
-                    }
-                }
-
-                if !root.is-desktop : VerticalLayout {
-                    spacing: 8px;
-                    HorizontalLayout {
-                        spacing: 8px;
-                        for st in [
-                            { id: 0, label: "Aurora", c1: #0047E0, c2: #10B981 },
-                            { id: 1, label: "Mesh Glow", c1: #0047E0, c2: #E11D48 },
-                            { id: 2, label: "Dot Matrix", c1: #64748B, c2: #0047E0 },
-                        ] : Rectangle {
-                            horizontal-stretch: 1;
-                            height: 36px;
-                            border-radius: 10px;
-                            background: Theme.ambient-enabled && Theme.ambient-style == st.id
-                                ? Theme.accent-tint
-                                : Theme.surface-2;
-                            border-width: 1px;
-                            border-color: Theme.ambient-enabled && Theme.ambient-style == st.id
-                                ? Theme.accent-border
-                                : Theme.border.with-alpha(0.45);
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: 5px;
-                                alignment: center;
-                                Rectangle {
-                                    y: (parent.height - self.height) / 2;
-                                    width: 10px;
-                                    height: 10px;
-                                    border-radius: 5px;
-                                    background: @linear-gradient(135deg, st.c1 0%, st.c2 100%);
-                                }
-                                Text {
-                                    text: st.label;
-                                    font-size: 11px;
-                                    font-weight: Theme.ambient-enabled && Theme.ambient-style == st.id ? 700 : 500;
-                                    color: Theme.ambient-enabled && Theme.ambient-style == st.id ? Theme.accent-strong : Theme.text-main;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.select-ambient-style(st.id); }
-                            }
-                        }
-                    }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        for st in [
-                            { id: 3, label: "Horizon", c1: #38BDF8, c2: #0047E0 },
-                            { id: 4, label: "Prisma", c1: #8B5CF6, c2: #10B981 },
-                        ] : Rectangle {
-                            horizontal-stretch: 1;
-                            height: 36px;
-                            border-radius: 10px;
-                            background: Theme.ambient-enabled && Theme.ambient-style == st.id
-                                ? Theme.accent-tint
-                                : Theme.surface-2;
-                            border-width: 1px;
-                            border-color: Theme.ambient-enabled && Theme.ambient-style == st.id
-                                ? Theme.accent-border
-                                : Theme.border.with-alpha(0.45);
-                            HorizontalLayout {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                spacing: 5px;
-                                alignment: center;
-                                Rectangle {
-                                    y: (parent.height - self.height) / 2;
-                                    width: 10px;
-                                    height: 10px;
-                                    border-radius: 5px;
-                                    background: @linear-gradient(135deg, st.c1 0%, st.c2 100%);
-                                }
-                                Text {
-                                    text: st.label;
-                                    font-size: 11px;
-                                    font-weight: Theme.ambient-enabled && Theme.ambient-style == st.id ? 700 : 500;
-                                    color: Theme.ambient-enabled && Theme.ambient-style == st.id ? Theme.accent-strong : Theme.text-main;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                            }
-                            TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.select-ambient-style(st.id); }
-                            }
-                        }
-                    }
-                }
             }
 
             // Theme Mode & Number Format
@@ -798,7 +612,163 @@ export component SettingsView inherits VerticalLayout {
                 }
             }
 
-            Rectangle { height: 1px; background: Theme.border.with-alpha(0.5); }
+            // Palette mini-UI swatch cards
+            VerticalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Palet Warna";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text-muted;
+                }
+                if root.is-desktop : HorizontalLayout {
+                    spacing: 10px;
+                    for p[idx] in [
+                        { label: "Cobalt Anchor", side: #0C1424, hero: #1D4ED8 },
+                        { label: "Warm Emerald", side: #EBE6DD, hero: #0E6245 },
+                        { label: "Obsidian Card", side: #F6F8FB, hero: #11131B },
+                        { label: "Indigo Pulse", side: #111026, hero: #4338CA },
+                    ] : PaletteSwatchCard {
+                        horizontal-stretch: 1;
+                        label: p.label;
+                        side-color: p.side;
+                        hero-color: p.hero;
+                        active: Theme.palette-index == idx;
+                        clicked => { root.select-palette(idx); }
+                    }
+                }
+                if !root.is-desktop : VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for p in [
+                            { label: "Cobalt Anchor", side: #0C1424, hero: #1D4ED8, pid: 0 },
+                            { label: "Warm Emerald", side: #EBE6DD, hero: #0E6245, pid: 1 },
+                        ] : PaletteSwatchCard {
+                            horizontal-stretch: 1;
+                            label: p.label;
+                            side-color: p.side;
+                            hero-color: p.hero;
+                            active: Theme.palette-index == p.pid;
+                            clicked => { root.select-palette(p.pid); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for p in [
+                            { label: "Obsidian Card", side: #F6F8FB, hero: #11131B, pid: 2 },
+                            { label: "Indigo Pulse", side: #111026, hero: #4338CA, pid: 3 },
+                        ] : PaletteSwatchCard {
+                            horizontal-stretch: 1;
+                            label: p.label;
+                            side-color: p.side;
+                            hero-color: p.hero;
+                            active: Theme.palette-index == p.pid;
+                            clicked => { root.select-palette(p.pid); }
+                        }
+                    }
+                }
+            }
+
+            // Canvas Background Style Selector (5 real pattern preview cards)
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "Gaya Latar Kanvas";
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: (!Theme.ambient-enabled || Theme.ambient-style == 1) ? "Polos"
+                            : Theme.ambient-style == 0 ? "Dot Matrix"
+                            : Theme.ambient-style == 2 ? "Kisi Grid"
+                            : Theme.ambient-style == 3 ? "Garis Halus"
+                            : "Aurora";
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: Theme.accent-strong;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if root.is-desktop : HorizontalLayout {
+                    spacing: 10px;
+                    for st in [
+                        { id: 1, label: "Polos" },
+                        { id: 0, label: "Dot Matrix" },
+                        { id: 2, label: "Kisi Grid" },
+                        { id: 3, label: "Garis Halus" },
+                        { id: 4, label: "Aurora" },
+                    ] : CanvasStyleCard {
+                        horizontal-stretch: 1;
+                        style-id: st.id;
+                        label: st.label;
+                        active: st.id == 1
+                            ? (!Theme.ambient-enabled || Theme.ambient-style == 1)
+                            : (Theme.ambient-enabled && Theme.ambient-style == st.id);
+                        clicked => { root.select-ambient-style(st.id); }
+                    }
+                }
+
+                if !root.is-desktop : VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for st in [
+                            { id: 1, label: "Polos" },
+                            { id: 0, label: "Dot Matrix" },
+                            { id: 2, label: "Kisi Grid" },
+                        ] : CanvasStyleCard {
+                            horizontal-stretch: 1;
+                            style-id: st.id;
+                            label: st.label;
+                            active: st.id == 1
+                                ? (!Theme.ambient-enabled || Theme.ambient-style == 1)
+                                : (Theme.ambient-enabled && Theme.ambient-style == st.id);
+                            clicked => { root.select-ambient-style(st.id); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for st in [
+                            { id: 3, label: "Garis Halus" },
+                            { id: 4, label: "Aurora" },
+                        ] : CanvasStyleCard {
+                            horizontal-stretch: 1;
+                            style-id: st.id;
+                            label: st.label;
+                            active: st.id == 1
+                                ? (!Theme.ambient-enabled || Theme.ambient-style == 1)
+                                : (Theme.ambient-enabled && Theme.ambient-style == st.id);
+                            clicked => { root.select-ambient-style(st.id); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 2. Privasi, Gerak & Pengalaman ────────────────────────────────────────
+    KineticCard {
+        entered: root.cascade-entered;
+        stagger-index: 1;
+        VerticalLayout {
+            padding: root.is-desktop ? 22px : 16px;
+            spacing: 10px;
+
+            Text {
+                text: "Privasi, Gerak & Pengalaman";
+                font-family: Theme.font-display;
+                font-size: 16px;
+                font-weight: 700;
+                letter-spacing: -0.3px;
+                color: Theme.text-main;
+            }
 
             // Privacy & Motion switches (SettingToggleRow, Rust-controlled)
             VerticalLayout {
@@ -838,13 +808,13 @@ export component SettingsView inherits VerticalLayout {
                     checked: Theme.reduced-motion;
                     toggled => { root.toggle-reduced-motion(); }
                 }
-                SettingToggleRow {
-                    title: "Latar Ambient Aurora";
-                    subtitle: "Efek cahaya lembut di belakang kartu workspace";
-                    icon: "sun";
-                    icon-fg: Theme.dark-mode ? #60A5FA : #0047E0;
-                    checked: Theme.ambient-enabled;
-                    toggled => { root.toggle-ambient(); }
+                if root.is-android : SettingToggleRow {
+                    title: "Getaran Haptic";
+                    subtitle: "Umpan balik getar halus saat memilih, menyimpan, dan konfirmasi tahan";
+                    icon: "sparkle";
+                    icon-fg: Theme.dark-mode ? #A78BFA : #6D28D9;
+                    checked: root.haptics-enabled;
+                    toggled => { root.toggle-haptics-enabled(); }
                 }
                 SettingToggleRow {
                     title: "Maskot Kasi";
@@ -859,10 +829,10 @@ export component SettingsView inherits VerticalLayout {
         }
     }
 
-    // ── 2. Auto-Backup Lokal (Desktop, Pengurus) ──────────────────────────────
+    // ── 3. Auto-Backup Lokal (Desktop, Pengurus) ──────────────────────────────
     KineticCard {
         entered: root.cascade-entered;
-        stagger-index: 1;
+        stagger-index: 2;
         VerticalLayout {
             padding: root.is-desktop ? 22px : 16px;
             spacing: 14px;
@@ -1094,10 +1064,10 @@ export component SettingsView inherits VerticalLayout {
         }
     }
 
-    // ── 3. Snapshot JSON v2 (Ekspor & Pulihkan) ───────────────────────────────
+    // ── 4. Snapshot JSON v2 (Ekspor & Pulihkan) ───────────────────────────────
     KineticCard {
         entered: root.cascade-entered;
-        stagger-index: 2;
+        stagger-index: 3;
         VerticalLayout {
             padding: root.is-desktop ? 22px : 16px;
             spacing: 14px;
@@ -1193,10 +1163,10 @@ export component SettingsView inherits VerticalLayout {
         }
     }
 
-    // ── 4. Tentang & Pembaruan ────────────────────────────────────────────────
+    // ── 5. Tentang & Pembaruan ────────────────────────────────────────────────
     KineticCard {
         entered: root.cascade-entered;
-        stagger-index: 3;
+        stagger-index: 4;
         VerticalLayout {
             padding: root.is-desktop ? 22px : 16px;
             spacing: 14px;
@@ -1207,9 +1177,9 @@ export component SettingsView inherits VerticalLayout {
                     width: 48px; height: 48px; border-radius: 12px;
                     background: Theme.accent-tint;
                     border-width: 0px;
-                    Image {
+                    BrandLogo {
                         x: 6px; y: 6px; width: 36px; height: 36px;
-                        source: @image-url("../../assets/finkas-icon.png");
+                        dark: Theme.dark-mode;
                     }
                 }
                 VerticalLayout {
@@ -1220,7 +1190,7 @@ export component SettingsView inherits VerticalLayout {
                         alignment: start;
                         spacing: 8px;
                         Text {
-                            text: "Finkas v2.1.4";
+                            text: "Finkas v2.1.6";
                             font-family: Theme.font-display;
                             font-size: 16px;
                             font-weight: 700;
@@ -1322,7 +1292,7 @@ export component SettingsView inherits VerticalLayout {
             }
 
             Text {
-                text: "Tipografi: Bricolage Grotesque, IBM Plex Sans & Geist Mono (SIL OFL 1.1) · Ikon: Phosphor (MIT).";
+                text: "Tipografi: Bricolage Grotesque, IBM Plex Sans & Geist Mono (SIL OFL 1.1) · Ikon: Lucide / Icon Forge (ISC & MIT).";
                 font-size: 11.5px;
                 color: Theme.text-faint;
                 wrap: word-wrap;

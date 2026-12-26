@@ -11,11 +11,12 @@ use crate::session::FinkasClient;
 
 /// Explicit allowlist of mutations safe to buffer in SQLite and replay offline.
 /// Matches `src/svelte/core/offline.ts:OFFLINE_QUEUEABLE_ACTIONS`.
-pub const OFFLINE_QUEUEABLE_ACTIONS: [&str; 14] = [
+pub const OFFLINE_QUEUEABLE_ACTIONS: [&str; 15] = [
     "tambahTransaksi",
     "tambahTransaksiMassal",
     "editTransaksi",
     "hapusTransaksi",
+    "hapusTransaksiMassal",
     "tambahAnggota",
     "hapusAnggota",
     "updateStatusAnggota",
@@ -27,6 +28,8 @@ pub const OFFLINE_QUEUEABLE_ACTIONS: [&str; 14] = [
     "setMonthlyFee",
     "catatAktivitas",
 ];
+
+pub const MAX_BULK_DELETE_IDS: usize = 200;
 
 pub fn is_queueable_action(action: &str) -> bool {
     OFFLINE_QUEUEABLE_ACTIONS.contains(&action)
@@ -491,7 +494,11 @@ pub async fn sync_offline_queue_guarded(
         if mode == ReplayMode::Automatic
             && (!matches!(
                 action,
-                "tambahTransaksi" | "tambahTransaksiMassal" | "editTransaksi" | "hapusTransaksi"
+                "tambahTransaksi"
+                    | "tambahTransaksiMassal"
+                    | "editTransaksi"
+                    | "hapusTransaksi"
+                    | "hapusTransaksiMassal"
             ) || payload["operationId"]
                 .as_str()
                 .is_none_or(|id| id.trim().is_empty()))
@@ -596,6 +603,21 @@ pub fn build_delete_transaction(id_transaksi: &str) -> Value {
         "action": "hapusTransaksi",
         "idTransaksi": id,
         "id": id,
+    })
+}
+
+pub fn build_delete_bulk_transactions(ids: &[String]) -> Value {
+    let mut seen = std::collections::HashSet::with_capacity(ids.len());
+    let mut unique_ids = Vec::with_capacity(ids.len());
+    for raw in ids {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() && seen.insert(trimmed) {
+            unique_ids.push(trimmed.to_owned());
+        }
+    }
+    json!({
+        "action": "hapusTransaksiMassal",
+        "ids": unique_ids,
     })
 }
 
@@ -1111,6 +1133,23 @@ mod tests {
         assert_eq!(build_delete_category("KAT-1")["id"], "KAT-1");
         assert_eq!(build_delete_transaction("TRX-1")["id"], "TRX-1");
         assert_eq!(build_delete_transaction("TRX-1")["idTransaksi"], "TRX-1");
+    }
+
+    #[test]
+    fn bulk_delete_builder_trims_deduplicates_preserves_order_and_is_queueable() {
+        assert!(is_queueable_action("hapusTransaksiMassal"));
+        let raw = vec![
+            "  TRX-1 ".to_owned(),
+            "".to_owned(),
+            "   ".to_owned(),
+            "TRX-2".to_owned(),
+            "TRX-1".to_owned(),
+            "TRX-3  ".to_owned(),
+            "  TRX-2".to_owned(),
+        ];
+        let payload = build_delete_bulk_transactions(&raw);
+        assert_eq!(payload["action"], "hapusTransaksiMassal");
+        assert_eq!(payload["ids"], json!(["TRX-1", "TRX-2", "TRX-3"]));
     }
 
     #[tokio::test]

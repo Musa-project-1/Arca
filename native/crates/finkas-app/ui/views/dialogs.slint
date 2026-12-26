@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens.slint";
-import { Icon } from "../icons.slint";
-import { FinkasInput, SkeletonPulse } from "../motion.slint";
+import { BrandLogo, Icon } from "../icons.slint";
+import { FinkasInput, HoldToConfirmButton, SkeletonPulse } from "../motion.slint";
 import { GroupItem, PaletteResultItem } from "types.slint";
 
 export component ModalBackdrop inherits Rectangle {
@@ -27,34 +27,29 @@ export component CommandPaletteDialog inherits Rectangle {
     callback result-selected(string);
     callback dismissed();
 
-    property <bool> entered: Theme.reduced-motion;
     property <int> hovered-index: 0;
     changed query => { root.hovered-index = 0; }
-    Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
 
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.backdrop;
 
     TouchArea { clicked => { root.dismissed(); } }
 
     Rectangle {
         x: (parent.width - min(540px, parent.width - 32px)) / 2;
-        y: max(48px, parent.height * 0.14) + (root.entered ? 0px : 14px);
+        y: max(48px, parent.height * 0.14);
         width: min(540px, parent.width - 32px);
         height: min(440px, parent.height - 96px);
         border-radius: 16px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96) : Theme.surface;
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
         border-color: Theme.border.with-alpha(0.7);
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: root.entered ? rgba(0, 0, 0, 0.28) : transparent;
-        animate y { duration: Theme.reduced-motion ? 0ms : 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate drop-shadow-color { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 12px : 5px;
+        drop-shadow-color: Theme.is-gpu ? rgba(0, 0, 0, 0.28) : rgba(0, 0, 0, 0.24);
 
         TouchArea { /* absorb backdrop clicks */ }
 
@@ -215,9 +210,11 @@ export component CommandPaletteDialog inherits Rectangle {
 
 export component AdminLoginDialog inherits Rectangle {
     in property <bool> open: false;
+    in property <bool> closing-external: false;
     in property <bool> busy: false;
     in property <bool> google-busy: false;
     in property <string> error-text: "";
+    in property <int> error-nonce: 0;
     in property <string> group-label: "";
     in-out property <int> login-tab: 0; // 0 = Pengurus Grup, 1 = Super Admin (Google)
     in-out property <string> email: "";
@@ -229,15 +226,28 @@ export component AdminLoginDialog inherits Rectangle {
     callback dismissed();
 
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
     property <int> shake-step: 0;
-    property <length> shake-x: root.shake-step == 1 ? -6px
-        : root.shake-step == 2 ? 6px
-        : root.shake-step == 3 ? -4px
-        : root.shake-step == 4 ? 3px : 0px;
+    property <length> shake-x: root.shake-step == 1 ? -5px
+        : root.shake-step == 2 ? 5px
+        : root.shake-step == 3 ? -3px
+        : root.shake-step == 4 ? 2px : 0px;
+
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
 
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
             root.shake-step = 0;
         }
     }
@@ -248,9 +258,23 @@ export component AdminLoginDialog inherits Rectangle {
         }
     }
 
+    changed error-nonce => {
+        if (root.error-nonce > 0 && !Theme.reduced-motion) {
+            root.shake-step = 1;
+        }
+    }
+
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
     Timer {
-        interval: 48ms;
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
+    Timer {
+        interval: 42ms;
         running: root.shake-step > 0;
         triggered() => {
             if (root.shake-step >= 5) { root.shake-step = 0; }
@@ -261,32 +285,45 @@ export component AdminLoginDialog inherits Rectangle {
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
     TouchArea {
         clicked => {
             if (root.google-busy) { root.google-login-cancelled(); }
-            root.dismissed();
+            root.request-close();
         }
     }
 
     Rectangle {
         x: (parent.width - min(404px, parent.width - 24px)) / 2 + root.shake-x;
         height: min(al-vl.preferred-height, parent.height - 32px);
-        y: max(16px, (parent.height - self.height) / 2) + (root.entered ? 0px : 16px);
+        y: max(16px, (parent.height - self.height) / 2) + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 16px : 10px)));
         width: min(404px, parent.width - 24px);
         border-radius: 16px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96) : Theme.surface;
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
         border-color: root.shake-step > 0 ? Theme.danger-border : Theme.border.with-alpha(0.7);
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: root.entered ? rgba(0, 0, 0, 0.28) : transparent;
-        animate x { duration: Theme.reduced-motion ? 0ms : 46ms; easing: ease-in-out; }
-        animate y { duration: Theme.reduced-motion ? 0ms : 210ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate border-color, drop-shadow-color { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 12px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? rgba(0, 0, 0, 0.28) : transparent) : rgba(0, 0, 0, 0.24);
+        animate x { duration: Theme.reduced-motion ? 0ms : 42ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 210ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        animate border-color {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? 130ms : 160ms);
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb */ }
 
@@ -339,7 +376,7 @@ export component AdminLoginDialog inherits Rectangle {
                             mouse-cursor: pointer;
                             clicked => {
                                 if (root.google-busy) { root.google-login-cancelled(); }
-                                root.dismissed();
+                                root.request-close();
                             }
                         }
                     }
@@ -491,7 +528,7 @@ export component AdminLoginDialog inherits Rectangle {
                         border-width: 0px;
                         animate background { duration: Theme.t-fast; }
                         Text { text: "Batal"; font-size: 12.5px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
-                        al-cancel := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                        al-cancel := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
                     }
                     Rectangle {
                         horizontal-stretch: 1; height: 38px; border-radius: 10px;
@@ -524,7 +561,7 @@ export component AdminLoginDialog inherits Rectangle {
                             mouse-cursor: pointer;
                             clicked => {
                                 if (root.google-busy) { root.google-login-cancelled(); }
-                                else { root.dismissed(); }
+                                else { root.request-close(); }
                             }
                         }
                     }
@@ -557,13 +594,17 @@ export component AdminLoginDialog inherits Rectangle {
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 export component GroupPinDialog inherits Rectangle {
     in property <bool> open: false;
+    in property <bool> closing-external: false;
     in property <bool> busy: false;
     in property <string> group-name: "";
     in property <string> error-text: "";
+    in property <int> error-nonce: 0;
     in-out property <string> pin: "";
 
     callback pin-edited(string);
@@ -571,17 +612,30 @@ export component GroupPinDialog inherits Rectangle {
     callback dismissed();
 
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
     property <bool> focused-once: false;
     property <int> shake-step: 0;
     property <int> pin-len: root.pin.character-count;
-    property <length> shake-x: root.shake-step == 1 ? -7px
-        : root.shake-step == 2 ? 7px
-        : root.shake-step == 3 ? -5px
-        : root.shake-step == 4 ? 4px : 0px;
+    property <length> shake-x: root.shake-step == 1 ? -5px
+        : root.shake-step == 2 ? 5px
+        : root.shake-step == 3 ? -3px
+        : root.shake-step == 4 ? 2px : 0px;
+
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
 
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
             root.focused-once = false;
             root.shake-step = 0;
         }
@@ -593,7 +647,21 @@ export component GroupPinDialog inherits Rectangle {
         }
     }
 
+    changed error-nonce => {
+        if (root.error-nonce > 0 && !Theme.reduced-motion) {
+            root.shake-step = 1;
+        }
+    }
+
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
     Timer {
         interval: 35ms;
         running: root.open && !root.focused-once;
@@ -603,7 +671,7 @@ export component GroupPinDialog inherits Rectangle {
         }
     }
     Timer {
-        interval: 48ms;
+        interval: 42ms;
         running: root.shake-step > 0;
         triggered() => {
             if (root.shake-step >= 5) { root.shake-step = 0; }
@@ -614,27 +682,40 @@ export component GroupPinDialog inherits Rectangle {
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
-    TouchArea { clicked => { root.dismissed(); } }
+    TouchArea { clicked => { root.request-close(); } }
 
     Rectangle {
         x: (parent.width - min(340px, parent.width - 24px)) / 2 + root.shake-x;
         height: min(gp-vl.preferred-height, parent.height - 32px);
-        y: max(16px, (parent.height - self.height) / 2) + (root.entered ? 0px : 16px);
+        y: max(16px, (parent.height - self.height) / 2) + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 16px : 10px)));
         width: min(340px, parent.width - 24px);
         border-radius: 16px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96) : Theme.surface;
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
         border-color: root.shake-step > 0 ? Theme.danger-border : Theme.border.with-alpha(0.7);
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: root.entered ? rgba(0, 0, 0, 0.28) : transparent;
-        animate x { duration: Theme.reduced-motion ? 0ms : 46ms; easing: ease-in-out; }
-        animate y { duration: Theme.reduced-motion ? 0ms : 210ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate border-color, drop-shadow-color { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 12px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? rgba(0, 0, 0, 0.28) : transparent) : rgba(0, 0, 0, 0.24);
+        animate x { duration: Theme.reduced-motion ? 0ms : 42ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 210ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        animate border-color {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? 130ms : 160ms);
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb */ }
 
@@ -667,7 +748,7 @@ export component GroupPinDialog inherits Rectangle {
                         background: gp-cls.has-hover ? Theme.surface-3 : Theme.surface-2;
                         animate background { duration: Theme.t-fast; }
                         Icon { x: 7px; y: 7px; name: "close"; size: 14px; tint: Theme.text-muted; }
-                        gp-cls := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                        gp-cls := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
                     }
                 }
 
@@ -768,7 +849,7 @@ export component GroupPinDialog inherits Rectangle {
                         background: gp-cancel.has-hover ? Theme.surface-3 : Theme.surface-2;
                         border-width: 0px;
                         Text { text: "Batal"; font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
-                        gp-cancel := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                        gp-cancel := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
                     }
                     Rectangle {
                         horizontal-stretch: 1; height: 38px; border-radius: 10px;
@@ -785,57 +866,90 @@ export component GroupPinDialog inherits Rectangle {
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 export component ConfirmDialog inherits Rectangle {
     in property <bool> open: false;
-    // tone: 0 = accent (info/konfirmasi simpan/masuk), 1 = warning (keluar/langkah 1), 2 = danger (hapus/timpa)
+    in property <bool> closing-external: false;
+    // tone: 0 = accent (info/konfirmasi simpan/masuk), 1 = warning (keluar/langkah 1), 2 = danger (hapus/timpa), 3 = outflow (pengeluaran)
     in property <int> tone: 2;
     in property <string> title: "Konfirmasi";
     in property <string> message: "";
     in property <string> detail-text: "";
     in property <string> confirm-label: "Hapus";
 
+    callback hold-started();
     callback confirmed();
     callback dismissed();
 
-    property <color> tone-fg: root.tone == 0 ? Theme.accent : (root.tone == 1 ? Theme.warning : Theme.danger);
-    property <color> tone-hover: root.tone == 0 ? Theme.accent-strong : (root.tone == 1 ? Theme.warning.darker(0.10) : Theme.danger-strong);
-    property <color> tone-bg: root.tone == 0 ? Theme.accent-tint : (root.tone == 1 ? Theme.warning-bg : Theme.danger-bg);
-    property <color> tone-border: root.tone == 0 ? Theme.accent-border : (root.tone == 1 ? Theme.warning-border : Theme.danger-border);
-    property <color> tone-ink: root.tone == 0 ? Theme.accent-ink : (root.tone == 1 ? (Theme.dark-mode ? #241404 : #ffffff) : Theme.danger-ink);
-    property <string> tone-icon: root.tone == 0 ? "shield" : "warning";
+    property <color> tone-fg: root.tone == 3 ? Theme.outflow : (root.tone == 0 ? Theme.accent : (root.tone == 1 ? Theme.warning : Theme.danger));
+    property <color> tone-hover: root.tone == 3 ? Theme.outflow-strong : (root.tone == 0 ? Theme.accent-strong : (root.tone == 1 ? Theme.warning.darker(0.10) : Theme.danger-strong));
+    property <color> tone-bg: root.tone == 3 ? Theme.outflow-bg : (root.tone == 0 ? Theme.accent-tint : (root.tone == 1 ? Theme.warning-bg : Theme.danger-bg));
+    property <color> tone-border: root.tone == 3 ? Theme.outflow-border : (root.tone == 0 ? Theme.accent-border : (root.tone == 1 ? Theme.warning-border : Theme.danger-border));
+    property <color> tone-ink: root.tone == 3 ? (Theme.dark-mode ? #2B0712 : #FFFFFF) : (root.tone == 0 ? Theme.accent-ink : (root.tone == 1 ? (Theme.dark-mode ? #241404 : #ffffff) : Theme.danger-ink));
+    property <string> tone-icon: root.tone == 3 ? "arrow-up-right" : (root.tone == 0 ? "shield" : "warning");
 
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
         }
     }
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
 
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
-    TouchArea { clicked => { root.dismissed(); } }
+    TouchArea { clicked => { root.request-close(); } }
 
     Rectangle {
         x: (parent.width - min(380px, parent.width - 24px)) / 2;
         height: min(cf-vl.preferred-height, parent.height - 32px);
-        y: max(16px, (parent.height - self.height) / 2) + (root.entered ? 0px : 16px);
+        y: max(16px, (parent.height - self.height) / 2) + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 16px : 10px)));
         width: min(380px, parent.width - 24px);
         border-radius: 16px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.96) : Theme.surface;
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
         border-color: Theme.border.with-alpha(0.72);
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 12px;
-        drop-shadow-color: rgba(0, 0, 0, 0.28);
-        animate y { duration: Theme.reduced-motion ? 0ms : 210ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 12px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? rgba(0, 0, 0, 0.28) : transparent) : rgba(0, 0, 0, 0.24);
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 210ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb */ }
 
@@ -874,7 +988,7 @@ export component ConfirmDialog inherits Rectangle {
                         background: cf-cls.has-hover ? Theme.surface-3 : Theme.surface-2;
                         animate background { duration: Theme.t-fast; }
                         Icon { x: 7px; y: 7px; name: "close"; size: 14px; tint: Theme.text-muted; }
-                        cf-cls := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                        cf-cls := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
                     }
                 }
 
@@ -900,68 +1014,122 @@ export component ConfirmDialog inherits Rectangle {
                     }
                 }
 
-                HorizontalLayout {
+                VerticalLayout {
                     spacing: 8px;
-                    Rectangle {
-                        horizontal-stretch: 1; height: 38px; border-radius: 10px;
-                        background: cf-cancel.has-hover ? Theme.surface-3 : Theme.surface-2;
-                        border-width: 0px;
-                        Text { text: "Batal"; font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
-                        cf-cancel := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1; height: 38px; border-radius: 10px;
+                            background: cf-cancel.has-hover ? Theme.surface-3 : Theme.surface-2;
+                            border-width: 0px;
+                            animate background { duration: Theme.t-fast; }
+                            Text { text: "Batal"; font-size: 12px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
+                            cf-cancel := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
+                        }
+                        if root.tone == 2 : HoldToConfirmButton {
+                            horizontal-stretch: 1;
+                            height: 38px;
+                            label: root.confirm-label;
+                            hold-label: "Menahan…";
+                            hold-ms: 900;
+                            hold-started => { root.hold-started(); }
+                            confirmed => { root.confirmed(); }
+                        }
+                        if root.tone != 2 : Rectangle {
+                            horizontal-stretch: 1; height: 38px; border-radius: 10px;
+                            y: cf-ok.pressed ? 1px : 0px;
+                            background: cf-ok.has-hover ? root.tone-hover : root.tone-fg;
+                            animate background { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (cf-ok.pressed ? 0ms : 90ms); easing: cubic-bezier(0.32, 0.72, 0, 1); }
+                            Text { text: root.confirm-label; font-size: 12px; font-weight: 600; color: root.tone-ink; horizontal-alignment: center; vertical-alignment: center; }
+                            cf-ok := TouchArea { mouse-cursor: pointer; clicked => { root.confirmed(); } }
+                        }
                     }
-                    Rectangle {
-                        horizontal-stretch: 1; height: 38px; border-radius: 10px;
-                        background: cf-ok.has-hover ? root.tone-hover : root.tone-fg;
-                        animate background { duration: Theme.t-fast; }
-                        Text { text: root.confirm-label; font-size: 12px; font-weight: 600; color: root.tone-ink; horizontal-alignment: center; vertical-alignment: center; }
-                        cf-ok := TouchArea { mouse-cursor: pointer; clicked => { root.confirmed(); } }
+                    if root.tone == 2 && !Theme.reduced-motion : Text {
+                        text: "Tahan tombol merah ~0,9 detik untuk menghindari hapus tidak sengaja.";
+                        font-size: 11px;
+                        color: Theme.text-faint;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
                     }
                 }
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 export component MobileGroupPickerDialog inherits Rectangle {
     in property <bool> open: false;
+    in property <bool> closing-external: false;
     in property <[GroupItem]> groups: [];
 
     callback group-selected(string);
     callback dismissed();
 
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
         }
     }
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
 
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
-    TouchArea { clicked => { root.dismissed(); } }
+    TouchArea { clicked => { root.request-close(); } }
 
     Rectangle {
         property <length> sheet-w: min(440px, parent.width - 16px);
         property <length> sheet-h: min(440px, parent.height * 0.72);
         x: (parent.width - self.sheet-w) / 2;
-        y: (root.open && root.entered) ? (parent.height - self.sheet-h - 18px) : parent.height;
+        y: root.active-visual ? (parent.height - self.sheet-h - 18px) : parent.height;
         width: self.sheet-w;
         height: self.sheet-h;
         border-radius: 18px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.94);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.94) : Theme.surface;
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
         border-color: Theme.border.with-alpha(0.65);
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: rgba(0, 0, 0, 0.30);
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 8px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? rgba(0, 0, 0, 0.30) : transparent) : rgba(0, 0, 0, 0.24);
 
-        animate y { duration: Theme.t-tab; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 220ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb backdrop clicks */ }
 
@@ -994,7 +1162,7 @@ export component MobileGroupPickerDialog inherits Rectangle {
                     background: mg-cls.has-hover ? Theme.surface-3 : Theme.surface-2;
                     animate background { duration: Theme.t-fast; }
                     Icon { x: 8px; y: 8px; name: "close"; size: 14px; tint: Theme.text-muted; }
-                    mg-cls := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                    mg-cls := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
                 }
             }
 
@@ -1080,10 +1248,13 @@ export component MobileGroupPickerDialog inherits Rectangle {
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 export component MobileMoreSheetDialog inherits Rectangle {
     in property <bool> open: false;
+    in property <bool> closing-external: false;
     in property <string> active-group-name: "Finkas";
     in property <bool> is-admin: false;
     in property <bool> is-super-admin: false;
@@ -1098,38 +1269,67 @@ export component MobileMoreSheetDialog inherits Rectangle {
     callback dismissed();
 
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
         }
     }
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
 
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
-    TouchArea { clicked => { root.dismissed(); } }
+    TouchArea { clicked => { root.request-close(); } }
 
     Rectangle {
         property <length> sheet-w: min(440px, parent.width - 16px);
         property <length> sheet-h: min(478px, parent.height * 0.82);
         x: (parent.width - self.sheet-w) / 2;
-        y: (root.open && root.entered) ? (parent.height - self.sheet-h - 18px) : parent.height;
+        y: root.active-visual ? (parent.height - self.sheet-h - 18px) : parent.height;
         width: self.sheet-w;
         height: self.sheet-h;
         border-radius: 18px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.94);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.94) : Theme.surface;
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
         border-color: Theme.border.with-alpha(0.65);
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 8px;
-        drop-shadow-color: rgba(0, 0, 0, 0.30);
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 8px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? rgba(0, 0, 0, 0.30) : transparent) : rgba(0, 0, 0, 0.24);
 
-        animate y { duration: Theme.t-tab; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 220ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 160ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb backdrop clicks */ }
 
@@ -1166,7 +1366,7 @@ export component MobileMoreSheetDialog inherits Rectangle {
                     background: mm-cls.has-hover ? Theme.surface-3 : Theme.surface-2;
                     animate background { duration: Theme.t-fast; }
                     Icon { x: 8px; y: 8px; name: "close"; size: 14px; tint: Theme.text-muted; }
-                    mm-cls := TouchArea { mouse-cursor: pointer; clicked => { root.dismissed(); } }
+                    mm-cls := TouchArea { mouse-cursor: pointer; clicked => { root.request-close(); } }
                 }
             }
 
@@ -1308,10 +1508,13 @@ export component MobileMoreSheetDialog inherits Rectangle {
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 export component WorkspaceGateDialog inherits Rectangle {
     in property <bool> open: false;
+    in property <bool> closing-external: false;
     in property <[GroupItem]> groups: [];
     in property <bool> is-loading: false;
     in property <bool> is-admin: false;
@@ -1325,24 +1528,46 @@ export component WorkspaceGateDialog inherits Rectangle {
 
     property <bool> can-continue: root.active-group-id != "" || root.groups.length > 0;
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
         }
     }
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
 
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 180ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
     TouchArea {
         enabled: root.open;
         clicked => {
             if (root.can-continue) {
-                root.dismissed();
+                root.request-close();
             }
         }
     }
@@ -1351,18 +1576,26 @@ export component WorkspaceGateDialog inherits Rectangle {
         width: min(480px, parent.width - 28px);
         height: min(wg-vl.preferred-height, parent.height - 40px);
         x: (parent.width - self.width) / 2;
-        y: max(20px, (parent.height - self.height) / 2) + (root.entered ? 0px : 18px);
+        y: max(20px, (parent.height - self.height) / 2) + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 18px : 10px)));
         border-radius: 20px;
-        background: root.entered ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.95) : Theme.surface.with-alpha(0.0);
+        background: Theme.is-gpu
+            ? (root.active-visual ? (Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.95) : Theme.surface) : Theme.surface.with-alpha(0.0))
+            : (Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.95) : Theme.surface);
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
-        border-color: root.entered ? Theme.border.with-alpha(0.75) : transparent;
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 16px;
-        drop-shadow-color: root.entered ? Theme.pop-shadow : transparent;
+        border-color: Theme.is-gpu ? (root.active-visual ? Theme.border.with-alpha(0.75) : transparent) : Theme.border.with-alpha(0.75);
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 16px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? Theme.pop-shadow : transparent) : Theme.pop-shadow;
         clip: true;
-        animate y { duration: Theme.reduced-motion ? 0ms : 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate background, border-color, drop-shadow-color { duration: Theme.reduced-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 220ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        animate background, border-color, drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 180ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb backdrop clicks */ }
 
@@ -1388,13 +1621,12 @@ export component WorkspaceGateDialog inherits Rectangle {
                         border-width: 1px;
                         border-color: Theme.border.with-alpha(0.7);
                         clip: true;
-                        Image {
+                        BrandLogo {
                             x: 4px;
                             y: 4px;
                             width: 36px;
                             height: 36px;
-                            source: @image-url("../../assets/finkas-icon.png");
-                            image-fit: contain;
+                            dark: Theme.dark-mode;
                         }
                     }
 
@@ -1519,7 +1751,8 @@ export component WorkspaceGateDialog inherits Rectangle {
                                         }
                                     }
                                     wg-rf := TouchArea {
-                                        mouse-cursor: pointer;
+                                        enabled: !root.is-loading;
+                                        mouse-cursor: !root.is-loading ? pointer : default;
                                         clicked => { root.refresh-groups(); }
                                     }
                                 }
@@ -1688,17 +1921,21 @@ export component WorkspaceGateDialog inherits Rectangle {
                         wg-go := TouchArea {
                             enabled: root.can-continue;
                             mouse-cursor: root.can-continue ? pointer : default;
-                            clicked => { root.dismissed(); }
+                            clicked => { root.request-close(); }
                         }
                     }
                 }
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 export component AttachmentLightboxDialog inherits Rectangle {
     in property <bool> open: false;
+    in property <bool> closing-external: false;
+    in property <bool> attachment-busy: false;
     in property <string> filename: "";
     in property <image> preview-image;
 
@@ -1706,40 +1943,70 @@ export component AttachmentLightboxDialog inherits Rectangle {
     callback dismissed();
 
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
         }
     }
     Timer { interval: 16ms; running: root.open && !root.entered; triggered() => { root.entered = true; } }
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
 
     visible: root.open;
     width: 100%;
     height: 100%;
-    background: root.entered ? Theme.backdrop : transparent;
-    animate background { duration: Theme.reduced-motion ? 0ms : 170ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
+    animate background {
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 170ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
     TouchArea {
         enabled: root.open;
-        clicked => { root.dismissed(); }
+        clicked => { root.request-close(); }
     }
 
     Rectangle {
         width: min(860px, parent.width - 32px);
         height: min(640px, parent.height - 48px);
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + (root.entered ? 0px : 16px);
+        y: (parent.height - self.height) / 2 + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 16px : 10px)));
         border-radius: 20px;
-        background: root.entered ? Theme.surface.with-alpha(Theme.dark-mode ? 0.90 : 0.94) : Theme.surface.with-alpha(0.0);
+        background: Theme.is-gpu
+            ? (root.active-visual ? (Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.90 : 0.94) : Theme.surface) : Theme.surface.with-alpha(0.0))
+            : (Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.90 : 0.94) : Theme.surface);
         backdrop-blur: Theme.blur-enabled ? 6px : 0px;
         border-width: 1px;
-        border-color: root.entered ? Theme.border : transparent;
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 16px;
-        drop-shadow-color: root.entered ? Theme.pop-shadow : transparent;
+        border-color: Theme.is-gpu ? (root.active-visual ? Theme.border : transparent) : Theme.border;
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 16px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? Theme.pop-shadow : transparent) : Theme.pop-shadow;
         clip: true;
-        animate y { duration: Theme.reduced-motion ? 0ms : 210ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
-        animate background, border-color, drop-shadow-color { duration: Theme.reduced-motion ? 0ms : 170ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 210ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        animate background, border-color, drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 170ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea { /* absorb */ }
 
@@ -1770,7 +2037,8 @@ export component AttachmentLightboxDialog inherits Rectangle {
                     horizontal-stretch: 0;
                     height: 32px;
                     border-radius: 8px;
-                    background: lb-dl.has-hover ? Theme.surface-3 : Theme.surface-2;
+                    background: lb-dl.has-hover && !root.attachment-busy ? Theme.surface-3 : Theme.surface-2;
+                    opacity: root.attachment-busy ? 0.55 : 1.0;
                     animate background { duration: Theme.t-fast; }
                     HorizontalLayout {
                         padding-left: 11px;
@@ -1778,10 +2046,11 @@ export component AttachmentLightboxDialog inherits Rectangle {
                         spacing: 6px;
                         alignment: center;
                         Icon { y: 9px; name: "download"; size: 14px; tint: Theme.text-main; }
-                        Text { text: "Unduh"; font-size: 12px; font-weight: 600; color: Theme.text-main; vertical-alignment: center; }
+                        Text { text: root.attachment-busy ? "Memproses…" : "Unduh"; font-size: 12px; font-weight: 600; color: Theme.text-main; vertical-alignment: center; }
                     }
                     lb-dl := TouchArea {
-                        mouse-cursor: pointer;
+                        enabled: !root.attachment-busy;
+                        mouse-cursor: !root.attachment-busy ? pointer : default;
                         clicked => { root.download-requested(); }
                     }
                 }
@@ -1795,7 +2064,7 @@ export component AttachmentLightboxDialog inherits Rectangle {
                     Icon { x: 9px; y: 9px; name: "close"; size: 14px; tint: Theme.text-muted; }
                     lb-cls := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.dismissed(); }
+                        clicked => { root.request-close(); }
                     }
                 }
             }
@@ -1819,4 +2088,6 @@ export component AttachmentLightboxDialog inherits Rectangle {
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }

@@ -1,0 +1,12 @@
+<svg viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-icon-style="duotone" xmlns="http://www.w3.org/2000/svg">
+  <title>upload</title>
+  <!-- Includes Lucide geometry (ISC). See LUCIDE-LICENSE.txt for attribution and Feather MIT terms. -->
+  <g opacity=".24">
+    <path d="M12 3v12" stroke="#000000" stroke-width="3.1" />
+    <path d="m17 8-5-5-5 5" stroke="#000000" stroke-width="3.1" />
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="#000000" stroke-width="3.1" />
+  </g>
+  <path d="M12 3v12" stroke="#000000" />
+  <path d="m17 8-5-5-5 5" stroke="#000000" />
+  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke="#000000" />
+</svg>

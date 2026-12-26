@@ -7,7 +7,13 @@
  * (`api/data.ts`) and the test suite keep importing from one place.
  */
 import type { FirestoreHeaders } from '../src/types/finkas.d.ts';
-import { addTransaction, addBulkTransactions, editTransaction, deleteDocument } from './_write-transactions.ts';
+import {
+  addTransaction,
+  addBulkTransactions,
+  editTransaction,
+  deleteDocument,
+  deleteBulkTransactions
+} from './_write-transactions.ts';
 import {
   changeSkippedMonth,
   setKasStart,
@@ -27,7 +33,13 @@ export {
   findDuplicateIuran,
   isIuranPayment
 } from './_write-shared.ts';
-export { addTransaction, addBulkTransactions, editTransaction, deleteDocument } from './_write-transactions.ts';
+export {
+  addTransaction,
+  addBulkTransactions,
+  editTransaction,
+  deleteDocument,
+  deleteBulkTransactions
+} from './_write-transactions.ts';
 export {
   changeSkippedMonth,
   setKasStart,
@@ -51,6 +63,7 @@ export const WRITE_HANDLERS: Record<string, GroupWriteHandler> = {
   editTransaksi: editTransaction,
   hapusTransaksi: (gid, payload, headers) =>
     deleteDocument(gid, { ...payload, targetCollection: TRANSACTIONS_COLLECTION }, headers),
+  hapusTransaksiMassal: deleteBulkTransactions,
   hapusAnggota: (gid, payload, headers) =>
     deleteDocument(gid, { ...payload, targetCollection: MEMBERS_COLLECTION }, headers),
   hapusKategori: (gid, payload, headers) =>

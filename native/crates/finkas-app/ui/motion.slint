@@ -1,14 +1,23 @@
 import { Theme } from "tokens.slint";
-import { Icon } from "icons.slint";
+import { BrandLogo, Icon } from "icons.slint";
+
+export struct OdoSlot {
+    glyph: string,
+    is-digit: bool,
+    digit-pos: float,
+}
 
 export struct ToastItem {
     id: int,
-    kind: int,          // 0 = info, 1 = success, 2 = warning, 3 = error
+    kind: int,              // 0 = info, 1 = success, 2 = warning, 3 = error, 4 = outflow, 5 = deleted
     title: string,
     message: string,
-    progress: float,    // 1.0 -> 0.0 linear countdown
+    progress: float,        // 1.0 -> 0.0 linear countdown
     action-label: string,
     visible: bool,
+    enter-progress: float,  // 0.0 -> 1.0 glide-in
+    exiting: bool,          // true during 150ms glide-out
+    exit-progress: float,   // 0.0 -> 1.0 glide-out
 }
 
 export struct PillTabItem {
@@ -16,45 +25,107 @@ export struct PillTabItem {
     icon: string,
 }
 
+// ── Checkmark Draw (Self-Stopping Vector Stroke Animation) ────────────────────
+// Draws a crisp two-segment vector checkmark over `duration-ms` (cubic ease-out)
+// with zero idle CPU once completed. Respects `Theme.reduced-motion`.
+export component CheckmarkDraw inherits Rectangle {
+    in property <length> size: 20px;
+    in property <length> stroke-width: 2.6px;
+    in property <color> tint: Theme.income-strong;
+    in property <int> duration-ms: 240;
+    in property <int> delay-ms: 0;
+    in property <int> trigger-nonce: 0;
+    in property <bool> auto-play: true;
+    in property <float> preview-progress: -1.0;
+
+    property <int> elapsed-ms: 0;
+    property <bool> animating: false;
+
+    width: root.size;
+    height: root.size;
+    background: transparent;
+
+    init => {
+        if (root.auto-play && root.preview-progress < 0.0 && !Theme.reduced-motion) {
+            root.elapsed-ms = 0;
+            root.animating = true;
+        }
+    }
+
+    changed trigger-nonce => {
+        if (root.preview-progress < 0.0 && !Theme.reduced-motion) {
+            root.elapsed-ms = 0;
+            root.animating = true;
+        }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.animating;
+        triggered() => {
+            root.elapsed-ms += 16;
+            if (root.elapsed-ms >= root.delay-ms + root.duration-ms) {
+                root.animating = false;
+            }
+        }
+    }
+
+    property <float> raw-t: max(0.0, min(1.0, (root.elapsed-ms - root.delay-ms) / max(1.0, root.duration-ms * 1.0)));
+    property <float> p: root.preview-progress >= 0.0
+        ? max(0.0, min(1.0, root.preview-progress))
+        : ((Theme.reduced-motion || !root.animating) ? 1.0 : (1.0 - Math.pow(1.0 - self.raw-t, 3)));
+    property <float> seg1: min(1.0, root.p / 0.34);
+    property <float> seg2: max(0.0, min(1.0, (root.p - 0.34) / 0.66));
+
+    if root.seg1 > 0.001 : Path {
+        width: root.size;
+        height: root.size;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: root.stroke-width;
+        stroke-line-cap: round;
+        MoveTo { x: 4.5; y: 12.6; }
+        LineTo { x: 4.5 + 5.1 * root.seg1; y: 12.6 + 5.1 * root.seg1; }
+    }
+
+    if root.seg2 > 0.001 : Path {
+        width: root.size;
+        height: root.size;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        fill: transparent;
+        stroke: root.tint;
+        stroke-width: root.stroke-width;
+        stroke-line-cap: round;
+        MoveTo { x: 9.6; y: 17.7; }
+        LineTo { x: 9.6 + 10.0 * root.seg2; y: 17.7 - 10.9 * root.seg2; }
+    }
+}
+
 // ── Ambient Aurora Stage ──────────────────────────────────────────────────────
-// 5 selectable static ambient background styles behind the workspace (0% idle CPU).
-// 0 = Aurora, 1 = Mesh Glow, 2 = Dot Matrix, 3 = Horizon, 4 = Prisma.
-// Turns off cleanly when reduced-motion or !ambient-enabled.
+// 5 selectable static canvas background styles behind the workspace (0% idle CPU).
+// 0 = Dot Matrix, 1 = Polos (Clean), 2 = Kisi Grid, 3 = Garis Halus, 4 = Aurora.
+// Falls back to Polos (1) when !Theme.ambient-enabled.
 export component AmbientAurora inherits Rectangle {
-    in property <bool> active: Theme.ambient-enabled && !Theme.reduced-motion;
+    in property <bool> active: Theme.ambient-enabled;
     in property <int> style: Theme.ambient-style;
 
-    property <color> orb1-color: Theme.dark-mode
-        ? Theme.hybrid-brand.with-alpha(0.18)
-        : Theme.hybrid-brand.with-alpha(0.11);
-    property <color> orb2-color: Theme.admin-mode
-        ? (Theme.dark-mode ? Theme.hybrid-amber.with-alpha(0.16) : Theme.hybrid-amber.with-alpha(0.12))
-        : (Theme.dark-mode ? Theme.hybrid-paid.with-alpha(0.16) : Theme.hybrid-paid.with-alpha(0.10));
-    property <color> orb3-color: Theme.dark-mode
-        ? Theme.hybrid-spot.with-alpha(0.14)
-        : Theme.hybrid-spot.with-alpha(0.09);
-    property <color> mesh-rose-color: Theme.dark-mode
-        ? Theme.outflow.with-alpha(0.12)
-        : Theme.outflow.with-alpha(0.07);
+    property <int> effective-style: Theme.ambient-enabled ? root.style : 1;
 
     clip: true;
     background: Theme.bg;
     animate background { duration: Theme.t-color; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
-    // ── Shared base diagonal wash (subtle across Aurora / Prisma) ─────────────
-    if root.style == 0 || root.style == 4 : Rectangle {
-        width: 100%;
-        height: 100%;
-        background: @linear-gradient(
-            155deg,
-            Theme.accent.with-alpha(Theme.dark-mode ? 0.06 : 0.04) 0%,
-            transparent 45%,
-            Theme.income.with-alpha(Theme.dark-mode ? 0.05 : 0.03) 100%
-        );
-    }
+    // ── STYLE 1: Polos (Clean) — solid Theme.bg only ──────────────────────────
 
-    // ── Repeating architectural dot-grid (Aurora, Dot Matrix, Prisma) ─────────
-    if root.style == 0 || root.style == 2 || root.style == 4 : Image {
+    // ── STYLE 0: Dot Matrix ───────────────────────────────────────────────────
+    if root.effective-style == 0 : Image {
         width: 100%;
         height: 100%;
         source: Theme.dark-mode
@@ -62,167 +133,77 @@ export component AmbientAurora inherits Rectangle {
             : @image-url("../assets/dot-grid-light.png");
         horizontal-tiling: repeat;
         vertical-tiling: repeat;
-        opacity: !Theme.ambient-enabled
-            ? 0.42
-            : (root.style == 2 ? 1.0 : (root.style == 4 ? 0.72 : 0.90));
+        opacity: Theme.dark-mode ? 0.92 : 0.96;
     }
 
-    // ── STYLE 0: Aurora (3 classic balanced radial orbs) ──────────────────────
-    if root.style == 0 : Rectangle {
-        x: -160px;
-        y: -180px;
-        width: 560px;
-        height: 560px;
-        opacity: root.active ? 1.0 : 0.0;
-        background: @radial-gradient(circle, root.orb1-color 0%, transparent 70%);
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    }
-    if root.style == 0 : Rectangle {
-        x: parent.width - 380px;
-        y: -120px;
-        width: 520px;
-        height: 520px;
-        opacity: root.active ? 1.0 : 0.0;
-        background: @radial-gradient(circle, root.orb2-color 0%, transparent 70%);
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    }
-    if root.style == 0 : Rectangle {
-        x: (parent.width - 540px) * 0.5;
-        y: parent.height - 320px;
-        width: 540px;
-        height: 460px;
-        opacity: root.active ? 1.0 : 0.0;
-        background: @radial-gradient(circle, root.orb3-color 0%, transparent 72%);
-        animate opacity { duration: 460ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    }
-
-    // ── STYLE 1: Mesh Glow (4-corner vibrant soft overlapping radial mesh) ────
-    if root.style == 1 : Rectangle {
+    // ── STYLE 2: Kisi Grid ────────────────────────────────────────────────────
+    if root.effective-style == 2 : Image {
         width: 100%;
         height: 100%;
-        opacity: root.active ? 1.0 : 0.0;
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-        Rectangle {
-            x: -140px;
-            y: -140px;
-            width: 680px;
-            height: 620px;
-            background: @radial-gradient(circle, Theme.accent.with-alpha(Theme.dark-mode ? 0.22 : 0.14) 0%, transparent 68%);
-        }
-        Rectangle {
-            x: parent.width - 520px;
-            y: -160px;
-            width: 660px;
-            height: 600px;
-            background: @radial-gradient(circle, Theme.secondary.with-alpha(Theme.dark-mode ? 0.20 : 0.13) 0%, transparent 68%);
-        }
-        Rectangle {
-            x: -100px;
-            y: parent.height - 460px;
-            width: 620px;
-            height: 580px;
-            background: @radial-gradient(circle, Theme.income.with-alpha(Theme.dark-mode ? 0.16 : 0.11) 0%, transparent 70%);
-        }
-        Rectangle {
-            x: parent.width - 460px;
-            y: parent.height - 420px;
-            width: 600px;
-            height: 560px;
-            background: @radial-gradient(circle, root.mesh-rose-color 0%, transparent 70%);
-        }
+        source: Theme.dark-mode
+            ? @image-url("../assets/grid-paper-dark.png")
+            : @image-url("../assets/grid-paper-light.png");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        opacity: Theme.dark-mode ? 0.95 : 1.0;
     }
 
-    // ── STYLE 2: Dot Matrix (crisp architectural grid + subtle corner bloom) ──
-    if root.style == 2 : Rectangle {
-        x: -180px;
-        y: -220px;
-        width: 600px;
-        height: 520px;
-        opacity: root.active ? 1.0 : 0.0;
-        background: @radial-gradient(circle, Theme.accent.with-alpha(Theme.dark-mode ? 0.13 : 0.08) 0%, transparent 68%);
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    }
-    if root.style == 2 : Rectangle {
-        x: parent.width - 360px;
-        y: parent.height - 300px;
-        width: 480px;
-        height: 440px;
-        opacity: root.active ? 1.0 : 0.0;
-        background: @radial-gradient(circle, Theme.secondary.with-alpha(Theme.dark-mode ? 0.09 : 0.05) 0%, transparent 72%);
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-    }
-
-    // ── STYLE 3: Horizon (calm wide top atmospheric glow fading to canvas) ────
-    if root.style == 3 : Rectangle {
+    // ── STYLE 3: Garis Halus ──────────────────────────────────────────────────
+    if root.effective-style == 3 : Image {
         width: 100%;
         height: 100%;
-        opacity: root.active ? 1.0 : 0.0;
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-        Rectangle {
-            width: 100%;
-            height: min(460px, parent.height * 0.65);
-            background: @linear-gradient(
-                180deg,
-                Theme.accent.with-alpha(Theme.dark-mode ? 0.18 : 0.11) 0%,
-                Theme.secondary.with-alpha(Theme.dark-mode ? 0.08 : 0.04) 48%,
-                transparent 100%
-            );
-        }
-        Rectangle {
-            x: (parent.width - 820px) * 0.5;
-            y: -260px;
-            width: 820px;
-            height: 480px;
-            background: @radial-gradient(circle, Theme.hybrid-brand.with-alpha(Theme.dark-mode ? 0.24 : 0.15) 0%, transparent 66%);
-        }
-        Rectangle {
-            y: 0px;
-            width: 100%;
-            height: 2px;
-            background: @linear-gradient(
-                90deg,
-                transparent 0%,
-                Theme.accent.with-alpha(Theme.dark-mode ? 0.42 : 0.28) 50%,
-                transparent 100%
-            );
-        }
+        source: Theme.dark-mode
+            ? @image-url("../assets/diag-hatch-dark.png")
+            : @image-url("../assets/diag-hatch-light.png");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        opacity: Theme.dark-mode ? 0.95 : 1.0;
     }
 
-    // ── STYLE 4: Prisma (clean dual diagonal prismatic sheen + corner blooms) ─
-    if root.style == 4 : Rectangle {
+    // ── STYLE 4: Aurora (rich multi-stop palette glow inside center workspace) ─
+    if root.effective-style == 4 : Rectangle {
         width: 100%;
         height: 100%;
-        opacity: root.active ? 1.0 : 0.0;
-        animate opacity { duration: 420ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-
-        Rectangle {
-            width: 100%;
-            height: 100%;
-            background: @linear-gradient(
-                125deg,
-                Theme.accent.with-alpha(Theme.dark-mode ? 0.14 : 0.08) 0%,
-                transparent 36%,
-                Theme.secondary.with-alpha(Theme.dark-mode ? 0.11 : 0.07) 58%,
-                transparent 78%,
-                Theme.income.with-alpha(Theme.dark-mode ? 0.10 : 0.06) 100%
-            );
-        }
-        Rectangle {
-            x: parent.width - 420px;
-            y: -140px;
-            width: 540px;
-            height: 540px;
-            background: @radial-gradient(circle, Theme.secondary.with-alpha(Theme.dark-mode ? 0.16 : 0.10) 0%, transparent 68%);
-        }
-        Rectangle {
-            x: -140px;
-            y: parent.height - 360px;
-            width: 500px;
-            height: 500px;
-            background: @radial-gradient(circle, Theme.accent.with-alpha(Theme.dark-mode ? 0.14 : 0.09) 0%, transparent 70%);
-        }
+        background: @linear-gradient(
+            135deg,
+            Theme.accent.with-alpha(Theme.dark-mode ? 0.14 : 0.10) 0%,
+            transparent 48%,
+            Theme.secondary.with-alpha(Theme.dark-mode ? 0.10 : 0.07) 100%
+        );
+    }
+    if root.effective-style == 4 : Rectangle {
+        x: parent.width * 0.14;
+        y: 0px;
+        width: max(420px, parent.width * 0.46);
+        height: max(360px, parent.height * 0.62);
+        background: @radial-gradient(
+            circle,
+            Theme.hybrid-brand.with-alpha(Theme.dark-mode ? 0.32 : 0.22) 0%,
+            transparent 70%
+        );
+    }
+    if root.effective-style == 4 : Rectangle {
+        x: parent.width * 0.52;
+        y: parent.height * 0.04;
+        width: max(400px, parent.width * 0.44);
+        height: max(340px, parent.height * 0.58);
+        background: @radial-gradient(
+            circle,
+            (Theme.admin-mode ? Theme.hybrid-amber : Theme.hybrid-paid)
+                .with-alpha(Theme.dark-mode ? 0.26 : 0.18) 0%,
+            transparent 70%
+        );
+    }
+    if root.effective-style == 4 : Rectangle {
+        x: parent.width * 0.28;
+        y: parent.height * 0.30;
+        width: max(460px, parent.width * 0.52);
+        height: max(340px, parent.height * 0.65);
+        background: @radial-gradient(
+            circle,
+            Theme.hybrid-spot.with-alpha(Theme.dark-mode ? 0.22 : 0.15) 0%,
+            transparent 72%
+        );
     }
 }
 
@@ -319,10 +300,10 @@ export component KineticCard inherits Rectangle {
         : transparent;
     clip: true;
 
-    opacity: (root.instant-opacity || root.entered || Theme.reduced-motion) ? 1.0 : 0.0;
+    opacity: (!Theme.is-gpu || root.instant-opacity || root.entered || Theme.reduced-motion) ? 1.0 : 0.0;
     animate opacity {
-        duration: Theme.t-enter;
-        delay: Theme.reduced-motion ? 0ms : (root.stagger-index * 24ms);
+        duration: (!Theme.is-gpu || Theme.reduced-motion || !root.entered) ? 0ms : Theme.t-enter;
+        delay: (!Theme.is-gpu || Theme.reduced-motion || !root.entered) ? 0ms : (root.stagger-index * 24ms);
         easing: cubic-bezier(0.22, 1, 0.36, 1);
     }
     animate background, border-color {
@@ -392,15 +373,10 @@ export component KineticCard inherits Rectangle {
 
     inner := VerticalLayout {
         x: 0px;
-        y: (root.entered || Theme.reduced-motion) ? 0px : 12px;
+        y: 0px;
         width: parent.width;
         padding: 0px;
         spacing: 0px;
-        animate y {
-            duration: Theme.t-enter;
-            delay: Theme.reduced-motion ? 0ms : (root.stagger-index * 24ms);
-            easing: cubic-bezier(0.22, 1, 0.36, 1);
-        }
         @children
     }
 }
@@ -509,6 +485,7 @@ export component OdoAmount inherits Rectangle {
     in property <bool> privacy: Theme.privacy-mode;
     in property <bool> use-sans: false;
     in property <bool> on-hero: false;
+    in property <[OdoSlot]> slots: [];
 
     property <bool> stealth-running: false;
     property <float> stealth-sweep: 0.0;
@@ -532,6 +509,7 @@ export component OdoAmount inherits Rectangle {
         }
     }
 
+    min-width: 0px;
     min-height: root.font-size * 1.25;
     background: transparent;
     clip: true;
@@ -545,8 +523,102 @@ export component OdoAmount inherits Rectangle {
         font-weight: root.font-weight;
     }
 
-    // Real formatted value
-    Text {
+    // Measure "0" at the base font-size to avoid a fit-size <-> layout width loop.
+    zero-measure := Text {
+        visible: false;
+        text: "0";
+        font-family: measure.font-family;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+    }
+
+    property <float> fit-scale: min(1.0, root.width / max(1px, measure.preferred-width * 1.05));
+    property <length> fit-size: root.font-size * self.fit-scale;
+    property <length> digit-w: max(1px, zero-measure.preferred-width * self.fit-scale * (root.use-sans ? 0.92 : 1.0));
+    property <length> drum-h: self.fit-size * 1.12;
+
+    // True per-digit odometer reel when Rust supplies slots
+    if root.slots.length > 0 : HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        height: parent.height;
+        alignment: start;
+        spacing: 0px;
+        opacity: root.privacy ? 0.0 : 1.0;
+
+        animate opacity {
+            duration: Theme.t-color;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        for slot in root.slots : slot-box := Rectangle {
+            width: slot.is-digit ? root.digit-w : slot-static.preferred-width;
+            height: parent.height;
+            background: transparent;
+
+            property <float> pos: max(0.0, slot.digit-pos);
+            property <int> base-d: Math.floor(self.pos);
+            property <float> frac: self.pos - self.base-d;
+            property <int> d0: Math.mod(self.base-d, 10);
+            property <int> d1: Math.mod(self.base-d + 1, 10);
+
+            slot-static := Text {
+                visible: !slot.is-digit;
+                x: 0px;
+                y: 0px;
+                height: parent.height;
+                text: slot.glyph;
+                font-family: measure.font-family;
+                font-size: root.fit-size;
+                font-weight: root.font-weight;
+                color: root.value-color;
+                vertical-alignment: center;
+                animate color { duration: Theme.t-color; }
+            }
+
+            if slot.is-digit : Rectangle {
+                x: 0px;
+                y: (parent.height - root.drum-h) / 2;
+                width: parent.width;
+                height: root.drum-h;
+                clip: true;
+                background: transparent;
+
+                Text {
+                    x: 0px;
+                    y: -slot-box.frac * parent.height;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "" + slot-box.d0;
+                    font-family: measure.font-family;
+                    font-size: root.fit-size;
+                    font-weight: root.font-weight;
+                    color: root.value-color.with-alpha(max(0.18, 1.0 - slot-box.frac * 0.82));
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    animate color { duration: Theme.t-color; }
+                }
+
+                if slot-box.frac > 0.002 : Text {
+                    x: 0px;
+                    y: (1.0 - slot-box.frac) * parent.height;
+                    width: parent.width;
+                    height: parent.height;
+                    text: "" + slot-box.d1;
+                    font-family: measure.font-family;
+                    font-size: root.fit-size;
+                    font-weight: root.font-weight;
+                    color: root.value-color.with-alpha(max(0.18, 0.18 + slot-box.frac * 0.82));
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    animate color { duration: Theme.t-color; }
+                }
+            }
+        }
+    }
+
+    // Fallback single Text when slots is empty (e.g. "—" when ledger unavailable)
+    if root.slots.length == 0 : Text {
         x: 0px;
         y: Theme.reduced-motion ? 0px : (root.roll-phase * -6px);
         width: parent.width;
@@ -1017,12 +1089,19 @@ export component CopyFeedbackButton inherits Rectangle {
         padding-left: 14px;
         padding-right: 14px;
 
-        Icon {
+        if !root.copied : Icon {
             y: (parent.height - self.height) / 2;
-            name: root.copied ? "check" : "copy";
+            name: "copy";
             size: 15px;
-            stroke-width: root.copied ? 2.4px : 1.8px;
-            tint: root.copied ? Theme.accent-strong : Theme.text-main;
+            stroke-width: 1.8px;
+            tint: Theme.text-main;
+        }
+        if root.copied : CheckmarkDraw {
+            y: (parent.height - self.height) / 2;
+            size: 15px;
+            stroke-width: 2.5px;
+            tint: Theme.accent-strong;
+            duration-ms: 200;
         }
         Text {
             text: root.copied ? root.copied-label : root.label;
@@ -1293,13 +1372,14 @@ export component VerifiedMedallionOverlay inherits Rectangle {
                         drop-shadow-blur: 18px;
                         drop-shadow-color: root.tone-color.with-alpha(0.32);
 
-                        Icon {
-                            x: 19px;
-                            y: 19px;
-                            name: "check";
-                            size: 30px;
-                            stroke-width: 2.8px;
+                        CheckmarkDraw {
+                            x: 18px;
+                            y: 18px;
+                            size: 32px;
+                            stroke-width: 3.0px;
                             tint: root.check-ink;
+                            duration-ms: 260;
+                            delay-ms: 40;
                         }
                     }
                 }
@@ -1359,193 +1439,603 @@ export component VerifiedMedallionOverlay inherits Rectangle {
     }
 }
 
-// ── Skeleton Pulse ────────────────────────────────────────────────────────────
+// ── Hold-to-Confirm Button (Destructive Safety Guard) ─────────────────────────
+// Demand-driven 60 FPS fill animation (0% idle CPU). Fires `confirmed()` once
+// after holding for `hold-ms`; springs back smoothly on early release.
+// Respects `Theme.reduced-motion` (falls back to crisp single-click button).
+export component HoldToConfirmButton inherits Rectangle {
+    in property <string> label: "Hapus";
+    in property <string> hold-label: "Menahan…";
+    in property <int> hold-ms: 900;
+    in property <color> accent-color: Theme.danger;
+    in property <color> hover-color: Theme.danger-strong;
+    in property <color> ink-color: Theme.danger-ink;
+    in property <color> track-color: Theme.danger-bg;
+    in property <color> border-tint: Theme.danger-border;
+    in property <string> icon-name: "trash";
+    in property <bool> enabled: true;
+    in property <bool> busy: false;
+    in property <string> busy-label: "Menyimpan…";
+    in property <int> reset-nonce: 0;
+    in property <length> corner-radius: 10px;
+    callback hold-started();
+    callback confirmed();
+
+    property <float> progress: 0.0;
+    property <bool> completed: false;
+    property <bool> spring-back: false;
+    property <bool> holding: ta.pressed && root.enabled && !root.completed && !root.busy && !Theme.reduced-motion;
+    property <float> fill-progress: root.busy ? 1.0 : root.progress;
+
+    changed holding => {
+        if (root.holding) {
+            root.hold-started();
+        } else if (!root.completed && root.progress > 0.0) {
+            root.spring-back = true;
+        }
+    }
+
+    changed reset-nonce => {
+        root.completed = false;
+        if (root.progress > 0.0) {
+            root.spring-back = true;
+        }
+    }
+
+    changed busy => {
+        if (!root.busy && root.completed) {
+            root.completed = false;
+            root.progress = 0.0;
+            root.spring-back = false;
+        }
+    }
+
+    changed enabled => {
+        if (!root.enabled) {
+            root.completed = false;
+            root.progress = 0.0;
+            root.spring-back = false;
+        }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.holding || root.spring-back;
+        triggered() => {
+            if (root.holding) {
+                root.spring-back = false;
+                root.progress = min(1.0, root.progress + 16.0 / max(120.0, root.hold-ms));
+                if (root.progress >= 1.0 && !root.completed) {
+                    root.completed = true;
+                    root.confirmed();
+                }
+            } else if (root.spring-back) {
+                root.progress = max(0.0, root.progress * 0.78 - 0.02);
+                if (root.progress <= 0.0) {
+                    root.spring-back = false;
+                }
+            }
+        }
+    }
+
+    height: 38px;
+    background: transparent;
+
+    body := Rectangle {
+        y: (ta.pressed && root.enabled && !root.busy) ? 1px : 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: root.corner-radius;
+        clip: true;
+        border-width: 1px;
+        border-color: (root.holding || root.busy) ? root.accent-color : root.border-tint;
+        background: Theme.reduced-motion
+            ? (ta.has-hover ? root.hover-color : root.accent-color)
+            : (ta.has-hover && root.fill-progress == 0.0 ? root.track-color.darker(Theme.dark-mode ? -0.06 : 0.04) : root.track-color);
+        opacity: root.enabled ? 1.0 : 0.55;
+
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (ta.pressed ? 0ms : 100ms);
+            easing: cubic-bezier(0.32, 0.72, 0, 1);
+        }
+        animate border-color, background {
+            duration: Theme.reduced-motion ? 0ms : 140ms;
+        }
+
+        // Base layer icon + label (full width; inverted automatically in reduced-motion)
+        HorizontalLayout {
+            alignment: center;
+            spacing: 5px;
+            padding-left: 8px;
+            padding-right: 8px;
+
+            if root.icon-name != "" : Icon {
+                y: (parent.height - self.height) / 2;
+                name: root.icon-name;
+                size: 14px;
+                tint: Theme.reduced-motion
+                    ? root.ink-color
+                    : (Theme.dark-mode ? root.hover-color : root.accent-color);
+            }
+
+            Text {
+                max-width: max(0px, body.width - (root.icon-name != "" ? 36px : 16px));
+                overflow: elide;
+                text: root.busy ? root.busy-label : (root.holding ? root.hold-label : root.label);
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.reduced-motion
+                    ? root.ink-color
+                    : (Theme.dark-mode ? root.hover-color : root.accent-color);
+                vertical-alignment: center;
+            }
+        }
+
+        // Dual-layer clipped liquid fill overlay for pixel-by-pixel glyph color inversion
+        if !Theme.reduced-motion : Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width * root.fill-progress;
+            height: parent.height;
+            clip: true;
+            background: (root.completed || root.busy) ? root.hover-color : root.accent-color;
+
+            Rectangle {
+                x: 0px;
+                y: 0px;
+                width: body.width;
+                height: body.height;
+                background: transparent;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 5px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+
+                    if root.icon-name != "" : Icon {
+                        y: (parent.height - self.height) / 2;
+                        name: root.icon-name;
+                        size: 14px;
+                        tint: root.ink-color;
+                    }
+
+                    Text {
+                        max-width: max(0px, body.width - (root.icon-name != "" ? 36px : 16px));
+                        overflow: elide;
+                        text: root.busy ? root.busy-label : (root.holding ? root.hold-label : root.label);
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: root.ink-color;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // Crisp leading-edge glint while actively filling
+        if !Theme.reduced-motion && !root.busy && root.progress > 0.02 && root.progress < 0.98 : Rectangle {
+            x: max(0px, parent.width * root.progress - 3px);
+            y: 0px;
+            width: 3px;
+            height: parent.height;
+            background: rgba(255, 255, 255, 0.45);
+        }
+
+        // Subtle bottom micro-track progress highlight
+        if !Theme.reduced-motion && root.fill-progress > 0.0 : Rectangle {
+            x: 0px;
+            y: parent.height - 2.5px;
+            width: parent.width * root.fill-progress;
+            height: 2.5px;
+            background: rgba(255, 255, 255, 0.55);
+        }
+
+        ta := TouchArea {
+            enabled: root.enabled && !root.completed && !root.busy;
+            mouse-cursor: self.enabled ? pointer : default;
+            clicked => {
+                if (Theme.reduced-motion && !root.completed && !root.busy) {
+                    root.completed = true;
+                    root.confirmed();
+                }
+            }
+        }
+    }
+}
+
+// ── Skeleton Shimmer (Zero SaveLayer, 0% idle CPU) ───────────────────────────
 export component SkeletonPulse inherits Rectangle {
     in property <length> corner-radius: Theme.r-md;
 
     border-radius: root.corner-radius;
-    background: Theme.surface-3;
-    opacity: Theme.reduced-motion
-        ? 0.72
-        : (0.75 + 0.25 * sin(Theme.anim-tick * 3.927rad));
+    background: Theme.surface-2;
+    clip: true;
+
+    if !Theme.reduced-motion : Rectangle {
+        x: (Math.mod(Theme.anim-tick * 0.85, 1.0) * 1.9 - 0.48) * parent.width;
+        y: 0px;
+        width: max(48px, parent.width * 0.48);
+        height: parent.height;
+        background: @linear-gradient(
+            105deg,
+            transparent 0%,
+            (Theme.dark-mode ? rgba(255, 255, 255, 0.09) : rgba(255, 255, 255, 0.65)) 50%,
+            transparent 100%
+        );
+    }
 }
 
-// ── Toast Stack Overlay ───────────────────────────────────────────────────────
-// Desktop bottom-right (376px max); mobile top full-width (<600px).
-// Hovering pauses the linear countdown bar.
-export component ToastOverlay inherits Rectangle {
-    in property <[ToastItem]> toasts;
+// ── Toast Card (single slot inside ToastOverlay) ─────────────────────────────
+component ToastCard inherits Rectangle {
+    in property <ToastItem> toast;
+    in property <int> depth: 0;
+    in property <bool> slot-active: false;
     in property <bool> is-mobile: false;
+    in property <bool> stack-expanded: false;
+    in property <int> stack-count: 0;
+    in property <float> preview-check-progress: -1.0;
+    in property <length> container-width: 400px;
+    in property <length> target-y: 0px;
+    out property <length> card-h: max(root.toast.message != "" ? 62px : 48px, content-hl.preferred-height + 4px);
+
     callback dismiss(int);
     callback action-clicked(int);
     callback hover-changed(int, bool);
+    callback card-hover-toggled(bool);
 
-    background: transparent;
+    property <length> inset: root.stack-expanded ? 0px : min(2, root.depth) * 9px;
+    property <length> slide-y: Theme.reduced-motion
+        ? 0px
+        : (((1.0 - root.toast.enter-progress) + root.toast.exit-progress) * (root.is-mobile ? -18px : 20px));
+    property <bool> act-hovered: false;
+    property <bool> card-hovered: root.slot-active && (toast-ta.has-hover || cls-ta.has-hover || self.act-hovered);
 
-    VerticalLayout {
-        x: root.is-mobile ? 12px : max(12px, parent.width - 388px);
-        y: root.is-mobile ? 14px : max(14px, parent.height - 280px);
-        width: root.is-mobile ? max(160px, parent.width - 24px) : 368px;
-        alignment: root.is-mobile ? start : end;
-        spacing: 8px;
+    changed card-hovered => {
+        root.card-hover-toggled(self.card-hovered);
+        if (root.slot-active) {
+            root.hover-changed(root.toast.id, self.card-hovered);
+        }
+    }
 
-        for toast in root.toasts : Rectangle {
-            visible: toast.visible;
-            height: toast.visible ? (toast.message != "" ? 70px : 52px) : 0px;
-            border-radius: Theme.r-toast;
-            background: Theme.surface;
-            border-width: 1px;
-            border-color: toast.kind == 3
-                ? Theme.danger-border
-                : toast.kind == 2
-                    ? Theme.warning-border
-                    : toast.kind == 1
-                        ? Theme.income-border
-                        : Theme.border-strong;
-            drop-shadow-blur: 12px;
-            drop-shadow-offset-y: 8px;
-            drop-shadow-color: Theme.pop-shadow;
-            clip: true;
+    property <length> animated-y: root.target-y;
+    animate animated-y {
+        duration: Theme.reduced-motion ? 0ms : 200ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
-            opacity: toast.visible ? 1.0 : 0.0;
-            animate opacity {
-                duration: Theme.reduced-motion ? 0ms : 180ms;
-                easing: ease-out;
+    x: self.inset;
+    width: max(120px, root.container-width - self.inset * 2);
+    height: self.card-h;
+    y: self.animated-y + self.slide-y;
+    visible: root.slot-active;
+    opacity: (!Theme.is-gpu || Theme.reduced-motion)
+        ? 1.0
+        : max(0.0, min(1.0, root.toast.exiting ? (1.0 - root.toast.exit-progress) : root.toast.enter-progress));
+    border-radius: 12px;
+    background: root.depth == 0 || root.stack-expanded
+        ? Theme.surface
+        : (root.depth == 1 ? Theme.surface-2 : Theme.surface-3);
+    border-width: 1px;
+    border-color: Theme.border-strong.with-alpha(Theme.dark-mode ? 0.85 : 0.72);
+    drop-shadow-blur: Theme.is-gpu ? 14px : 5px;
+    drop-shadow-offset-y: Theme.is-gpu ? 7px : 3px;
+    drop-shadow-color: Theme.pop-shadow;
+    clip: true;
+
+    animate x, width {
+        duration: Theme.reduced-motion ? 0ms : 200ms;
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    animate background {
+        duration: Theme.t-color;
+    }
+
+    toast-ta := TouchArea {
+        enabled: root.slot-active;
+        width: 100%;
+        height: 100%;
+    }
+
+    content-hl := HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        padding-top: 10px;
+        padding-bottom: 12px;
+        spacing: 10px;
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: root.toast.kind == 4
+                ? Theme.outflow-bg
+                : (root.toast.kind == 3 || root.toast.kind == 5)
+                    ? Theme.danger-bg
+                    : root.toast.kind == 2
+                        ? Theme.warning-bg
+                        : root.toast.kind == 1
+                            ? Theme.income-bg
+                            : Theme.accent-tint;
+
+            if root.toast.kind == 1 || root.toast.kind == 4 : CheckmarkDraw {
+                x: 6px;
+                y: 6px;
+                size: 16px;
+                stroke-width: 2.5px;
+                tint: root.toast.kind == 4 ? Theme.outflow-strong : Theme.income-strong;
+                trigger-nonce: root.toast.id;
+                duration-ms: 240;
+                preview-progress: root.preview-check-progress;
             }
-            animate height {
-                duration: Theme.reduced-motion ? 0ms : 220ms;
-                easing: cubic-bezier(0.23, 1, 0.32, 1);
+
+            if root.toast.kind == 5 : Icon {
+                x: 6.5px;
+                y: 6.5px;
+                name: "trash";
+                size: 15px;
+                tint: Theme.danger;
             }
 
-            toast-ta := TouchArea {
-                changed has-hover => {
-                    root.hover-changed(toast.id, self.has-hover);
-                }
+            if root.toast.kind == 3 : Icon {
+                x: 6.5px;
+                y: 6.5px;
+                name: "warning";
+                size: 15px;
+                tint: Theme.danger;
             }
+
+            if root.toast.kind == 2 : Icon {
+                x: 6.5px;
+                y: 6.5px;
+                name: "bell";
+                size: 15px;
+                tint: Theme.warning;
+            }
+
+            if root.toast.kind == 0 : Icon {
+                x: 6.5px;
+                y: 6.5px;
+                name: "sparkle";
+                size: 15px;
+                tint: Theme.accent-strong;
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
 
             HorizontalLayout {
-                padding-left: 14px;
-                padding-right: 10px;
-                padding-top: 10px;
-                padding-bottom: 12px;
-                spacing: 10px;
+                spacing: 6px;
+                alignment: start;
 
-                Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    width: 28px;
-                    height: 28px;
-                    border-radius: 14px;
-                    background: toast.kind == 3
-                        ? Theme.danger-bg
-                        : toast.kind == 2
-                            ? Theme.warning-bg
-                            : toast.kind == 1
-                                ? Theme.income-bg
-                                : Theme.accent-tint;
-
-                    Icon {
-                        x: 6px;
-                        y: 6px;
-                        name: toast.kind == 3
-                            ? "warning"
-                            : toast.kind == 2
-                                ? "bell"
-                                : toast.kind == 1
-                                    ? "check"
-                                    : "sparkle";
-                        size: 16px;
-                        tint: toast.kind == 3
-                            ? Theme.danger
-                            : toast.kind == 2
-                                ? Theme.warning
-                                : toast.kind == 1
-                                    ? Theme.income-strong
-                                    : Theme.accent;
-                    }
-                }
-
-                VerticalLayout {
+                Text {
                     horizontal-stretch: 1;
-                    alignment: center;
-                    spacing: 2px;
-
-                    Text {
-                        text: toast.title;
-                        font-family: Theme.font-sans;
-                        font-size: 12.5px;
-                        font-weight: 700;
-                        color: Theme.text-main;
-                        overflow: elide;
-                    }
-                    if toast.message != "" : Text {
-                        text: toast.message;
-                        font-family: Theme.font-sans;
-                        font-size: 11.5px;
-                        font-weight: 500;
-                        color: Theme.text-muted;
-                        overflow: elide;
-                    }
+                    text: root.toast.title;
+                    font-family: Theme.font-sans;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: Theme.text-main;
+                    overflow: elide;
+                    vertical-alignment: center;
                 }
 
-                if toast.action-label != "" : Rectangle {
+                if root.depth == 0 && root.stack-count > 1 && !root.stack-expanded : Rectangle {
                     y: (parent.height - self.height) / 2;
-                    height: 28px;
-                    border-radius: Theme.r-md;
-                    background: Theme.accent-tint;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: Theme.surface-2;
                     border-width: 1px;
-                    border-color: Theme.accent-border;
+                    border-color: Theme.border-strong;
+
                     HorizontalLayout {
-                        padding-left: 9px;
-                        padding-right: 9px;
+                        padding-left: 6px;
+                        padding-right: 6px;
+                        alignment: center;
                         Text {
-                            text: toast.action-label;
-                            font-family: Theme.font-sans;
-                            font-size: 11px;
+                            text: "+" + (root.stack-count - 1);
+                            font-family: Theme.font-mono;
+                            font-size: 10px;
                             font-weight: 700;
-                            color: Theme.accent-strong;
+                            color: Theme.text-muted;
                             vertical-alignment: center;
                         }
                     }
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.action-clicked(toast.id); }
-                    }
-                }
-
-                Rectangle {
-                    y: (parent.height - self.height) / 2;
-                    width: 24px;
-                    height: 24px;
-                    border-radius: Theme.r-sm;
-                    background: cls-ta.has-hover ? Theme.surface-2 : transparent;
-                    Icon {
-                        x: 5px;
-                        y: 5px;
-                        name: "close";
-                        size: 14px;
-                        tint: Theme.text-muted;
-                    }
-                    cls-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.dismiss(toast.id); }
-                    }
                 }
             }
 
-            // 2.5px linear countdown progress bar
-            Rectangle {
-                x: 0px;
-                y: parent.height - 2.5px;
-                width: max(0px, parent.width * max(0.0, min(1.0, toast.progress)));
-                height: 2.5px;
-                background: toast.kind == 3
-                    ? Theme.danger
-                    : toast.kind == 2
-                        ? Theme.warning
-                        : toast.kind == 1
-                            ? Theme.income
-                            : Theme.accent;
+            if root.toast.message != "" : Text {
+                text: root.toast.message;
+                font-family: Theme.font-sans;
+                font-size: 11.5px;
+                font-weight: 500;
+                color: Theme.text-muted;
+                wrap: word-wrap;
             }
+        }
+
+        if root.toast.action-label != "" : Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 28px;
+            border-radius: Theme.r-md;
+            background: act-ta.has-hover ? Theme.accent-tint.darker(Theme.dark-mode ? -0.06 : 0.04) : Theme.accent-tint;
+            border-width: 1px;
+            border-color: Theme.accent-border;
+            HorizontalLayout {
+                padding-left: 9px;
+                padding-right: 9px;
+                Text {
+                    text: root.toast.action-label;
+                    font-family: Theme.font-sans;
+                    font-size: 11px;
+                    font-weight: 700;
+                    color: Theme.accent-strong;
+                    vertical-alignment: center;
+                }
+            }
+            act-ta := TouchArea {
+                enabled: root.slot-active;
+                mouse-cursor: pointer;
+                changed has-hover => { root.act-hovered = self.has-hover; }
+                clicked => { root.action-clicked(root.toast.id); }
+            }
+        }
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            border-radius: Theme.r-sm;
+            background: cls-ta.has-hover ? Theme.surface-2 : transparent;
+            Icon {
+                x: 5px;
+                y: 5px;
+                name: "close";
+                size: 14px;
+                tint: cls-ta.has-hover ? Theme.text-main : Theme.text-faint;
+            }
+            cls-ta := TouchArea {
+                enabled: root.slot-active;
+                mouse-cursor: pointer;
+                clicked => { root.dismiss(root.toast.id); }
+            }
+        }
+    }
+
+    // 2px hairline linear countdown progress bar
+    Rectangle {
+        x: 0px;
+        y: parent.height - 2px;
+        width: max(0px, parent.width * max(0.0, min(1.0, root.toast.progress)));
+        height: 2px;
+        background: (root.toast.kind == 4
+            ? Theme.outflow
+            : (root.toast.kind == 3 || root.toast.kind == 5)
+                ? Theme.danger
+                : root.toast.kind == 2
+                    ? Theme.warning
+                    : root.toast.kind == 1
+                        ? Theme.income
+                        : Theme.accent).with-alpha(0.75);
+    }
+}
+
+// ── Toast Stack Overlay (Sonner / Linear Style) ───────────────────────────────
+// Desktop bottom-right (400px max, above 24px status bar); mobile top full-width.
+// Uses 3 fixed back-to-front slots so expanded vertical offsets follow real
+// wrapped card heights without overlap.
+export component ToastOverlay inherits Rectangle {
+    in property <[ToastItem]> toasts;
+    in property <bool> is-mobile: false;
+    in property <bool> force-expanded: false;
+    in property <float> preview-check-progress: -1.0;
+    callback dismiss(int);
+    callback action-clicked(int);
+    callback hover-changed(int, bool);
+    callback stack-hover-changed(bool);
+
+    property <bool> stack-hovered: false;
+    property <bool> unhover-pending: false;
+    property <bool> stack-expanded: root.force-expanded || (!root.is-mobile && root.toasts.length > 1 && root.stack-hovered);
+    property <int> hover-count: (c0-hov ? 1 : 0) + (c1-hov ? 1 : 0) + (c2-hov ? 1 : 0);
+    property <bool> c0-hov: false;
+    property <bool> c1-hov: false;
+    property <bool> c2-hov: false;
+
+    function sync-hover-state() {
+        if (root.hover-count > 0) {
+            root.unhover-pending = false;
+            if (!root.stack-hovered) {
+                root.stack-hovered = true;
+                root.stack-hover-changed(true);
+            }
+        } else {
+            root.unhover-pending = true;
+        }
+    }
+
+    Timer {
+        interval: 120ms;
+        running: root.unhover-pending;
+        triggered() => {
+            root.unhover-pending = false;
+            if (root.hover-count == 0 && root.stack-hovered) {
+                root.stack-hovered = false;
+                root.stack-hover-changed(false);
+            }
+        }
+    }
+
+    visible: root.toasts.length > 0;
+    background: transparent;
+
+    stack-box := Rectangle {
+        width: root.is-mobile ? max(160px, parent.width - 24px) : min(400px, parent.width - 24px);
+        height: min(390px, max(120px, parent.height - 52px));
+        x: root.is-mobile ? 12px : max(12px, parent.width - self.width - 18px);
+        y: root.is-mobile ? 14px : max(14px, parent.height - self.height - 36px);
+        background: transparent;
+
+        // Back-to-front slots: c2 (oldest visible) -> c1 -> c0 (newest / front)
+        c2 := ToastCard {
+            toast: root.toasts[max(0, root.toasts.length - 3)];
+            depth: 2;
+            slot-active: root.toasts.length >= 3 && self.toast.visible;
+            is-mobile: root.is-mobile;
+            stack-expanded: root.stack-expanded;
+            stack-count: root.toasts.length;
+            preview-check-progress: root.preview-check-progress;
+            container-width: stack-box.width;
+            target-y: root.is-mobile
+                ? 20px
+                : (root.stack-expanded
+                    ? (parent.height - c0.card-h - 10px - c1.card-h - 10px - self.card-h)
+                    : (parent.height - self.card-h - 22px));
+            dismiss(id) => { root.dismiss(id); }
+            action-clicked(id) => { root.action-clicked(id); }
+            hover-changed(id, h) => { root.hover-changed(id, h); }
+            card-hover-toggled(h) => { root.c2-hov = h; root.sync-hover-state(); }
+        }
+
+        c1 := ToastCard {
+            toast: root.toasts[max(0, root.toasts.length - 2)];
+            depth: 1;
+            slot-active: root.toasts.length >= 2 && self.toast.visible;
+            is-mobile: root.is-mobile;
+            stack-expanded: root.stack-expanded;
+            stack-count: root.toasts.length;
+            preview-check-progress: root.preview-check-progress;
+            container-width: stack-box.width;
+            target-y: root.is-mobile
+                ? 10px
+                : (root.stack-expanded
+                    ? (parent.height - c0.card-h - 10px - self.card-h)
+                    : (parent.height - self.card-h - 11px));
+            dismiss(id) => { root.dismiss(id); }
+            action-clicked(id) => { root.action-clicked(id); }
+            hover-changed(id, h) => { root.hover-changed(id, h); }
+            card-hover-toggled(h) => { root.c1-hov = h; root.sync-hover-state(); }
+        }
+
+        c0 := ToastCard {
+            toast: root.toasts[max(0, root.toasts.length - 1)];
+            depth: 0;
+            slot-active: root.toasts.length >= 1 && self.toast.visible;
+            is-mobile: root.is-mobile;
+            stack-expanded: root.stack-expanded;
+            stack-count: root.toasts.length;
+            preview-check-progress: root.preview-check-progress;
+            container-width: stack-box.width;
+            target-y: root.is-mobile
+                ? 0px
+                : (parent.height - self.card-h);
+            dismiss(id) => { root.dismiss(id); }
+            action-clicked(id) => { root.action-clicked(id); }
+            hover-changed(id, h) => { root.hover-changed(id, h); }
+            card-hover-toggled(h) => { root.c0-hov = h; root.sync-hover-state(); }
         }
     }
 }
@@ -1779,34 +2269,56 @@ export component FinkasToggle inherits Rectangle {
     }
 }
 
-// ── Theme Circular Wipe Overlay ───────────────────────────────────────────────
-// Non-blocking translucent circular ripple expanding from top-right on theme/palette toggle.
-// Uses direct color alpha (no offscreen opacity layer) for silky 60 FPS playback.
+// ── Theme Snapshot Wipe Overlay (Left -> Right Curtain) ──────────────────────
+// Reveals the new live theme cleanly left-to-right under an opaque snapshot
+// of the previous UI state with a subtle moving accent seam.
 export component ThemeWipeOverlay inherits Rectangle {
     in property <bool> active: false;
     in property <float> progress: 0.0; // 0.0 -> 1.0
-    in property <color> wipe-color: Theme.accent;
-    in property <length> origin-x: root.width - 56px;
-    in property <length> origin-y: 36px;
+    in property <image> snapshot;
+    in property <color> accent-color: Theme.accent;
 
-    property <float> eased: 1.0 - Math.pow(1.0 - max(0.0, min(1.0, root.progress)), 3);
-    property <length> max-radius: max(root.width, root.height) * 1.15;
-    property <length> cur-radius: self.max-radius * self.eased;
-    property <float> fade: max(0.0, 1.0 - root.eased);
+    property <float> p: max(0.0, min(1.0, root.progress));
+    property <float> e: 1.0 - Math.pow(1.0 - self.p, 3);
+    property <length> wipe-x: root.width * self.e;
+    property <float> seam-fade: max(0.0, 1.0 - self.e * 0.85);
 
     visible: root.active && !Theme.reduced-motion && root.progress < 1.0;
     background: transparent;
     clip: true;
 
+    // Right-side opaque old-UI curtain revealing new live theme cleanly Left -> Right
     Rectangle {
-        x: root.origin-x - root.cur-radius;
-        y: root.origin-y - root.cur-radius;
-        width: root.cur-radius * 2;
-        height: root.cur-radius * 2;
-        border-radius: root.cur-radius;
-        background: root.wipe-color.with-alpha(0.16 * root.fade);
-        border-width: 2px;
-        border-color: root.wipe-color.with-alpha(0.32 * root.fade);
+        x: root.wipe-x;
+        y: 0px;
+        width: max(0px, parent.width - self.x);
+        height: parent.height;
+        clip: true;
+
+        Image {
+            x: -parent.x;
+            y: 0px;
+            width: root.width;
+            height: root.height;
+            source: root.snapshot;
+            image-fit: fill;
+        }
+    }
+
+    // Silky scanner seam along the moving wipe edge
+    Rectangle {
+        x: max(0px, root.wipe-x - 14px);
+        y: 0px;
+        width: 14px;
+        height: parent.height;
+        background: @linear-gradient(90deg, transparent 0%, root.accent-color.with-alpha(0.14 * root.seam-fade) 100%);
+    }
+    Rectangle {
+        x: root.wipe-x - 1px;
+        y: 0px;
+        width: 2px;
+        height: parent.height;
+        background: root.accent-color.with-alpha(0.70 * root.seam-fade);
     }
 }
 
@@ -1819,6 +2331,8 @@ export component DownloadActionChip inherits Rectangle {
     in property <bool> compact: false;
     in property <bool> primary: false;
     in property <bool> chip-enabled: true;
+    in property <int> done-nonce: 0;
+    in property <bool> manual-confirm: false;
     in property <length> chip-height: 32px;
     in property <length> corner-radius: 8px;
     in property <color> idle-bg: transparent;
@@ -1829,6 +2343,17 @@ export component DownloadActionChip inherits Rectangle {
     // 0 = idle, 1 = sweeping, 2 = done
     property <int> phase: 0;
     property <float> ring-deg: 0.0;
+
+    changed done-nonce => {
+        if (self.done-nonce > 0) {
+            if (Theme.reduced-motion) {
+                root.phase = 2;
+            } else {
+                root.ring-deg = 0.0;
+                root.phase = 1;
+            }
+        }
+    }
 
     sweep-timer := Timer {
         interval: 16ms;
@@ -1891,12 +2416,12 @@ export component DownloadActionChip inherits Rectangle {
                 : (da-ta.has-hover && root.chip-enabled ? root.hover-bg : (root.idle-bg == transparent ? Theme.surface : root.idle-bg));
         }
 
-        if root.phase == 2 : Icon {
+        if root.phase == 2 : CheckmarkDraw {
             y: (parent.height - self.height) / 2;
-            name: "check";
             size: 14px;
-            stroke-width: 2.6px;
+            stroke-width: 2.5px;
             tint: Theme.income-strong;
+            duration-ms: 200;
         }
 
         if !root.compact : Text {
@@ -1915,11 +2440,13 @@ export component DownloadActionChip inherits Rectangle {
         mouse-cursor: root.chip-enabled ? pointer : default;
         clicked => {
             if (root.phase == 0) {
-                if (Theme.reduced-motion) {
-                    root.phase = 2;
-                } else {
-                    root.ring-deg = 0.0;
-                    root.phase = 1;
+                if (!root.manual-confirm) {
+                    if (Theme.reduced-motion) {
+                        root.phase = 2;
+                    } else {
+                        root.ring-deg = 0.0;
+                        root.phase = 1;
+                    }
                 }
                 root.clicked();
             }
@@ -1992,13 +2519,13 @@ export component WaActionChip inherits Rectangle {
                 }
             }
 
-            if root.phase == 2 : Icon {
+            if root.phase == 2 : CheckmarkDraw {
                 x: 0px;
                 y: 0px;
-                name: "check";
                 size: 14px;
-                stroke-width: 2.6px;
+                stroke-width: 2.5px;
                 tint: Theme.income-strong;
+                duration-ms: 200;
             }
         }
 
@@ -2100,11 +2627,10 @@ export component SplashLaunchOverlay inherits Rectangle {
                 drop-shadow-color: Theme.accent.with-alpha(Theme.dark-mode ? 0.30 : 0.18);
                 clip: true;
 
-                Image {
+                BrandLogo {
                     width: 100%;
                     height: 100%;
-                    source: @image-url("../assets/finkas-icon.png");
-                    image-fit: cover;
+                    dark: Theme.dark-mode;
                 }
             }
         }

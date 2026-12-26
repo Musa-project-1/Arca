@@ -22,6 +22,7 @@ export component DuesView inherits VerticalLayout {
 
     in property <bool> ledger-ready: false;
     in property <bool> ledger-unavailable: false;
+    in property <int> print-recap-done-nonce: 0;
     in property <int> pending-queue-count: 0;
     in property <int> rejected-queue-count: 0;
     in property <string> confirmed-saldo-text: "Rp 0";
@@ -297,6 +298,8 @@ export component DuesView inherits VerticalLayout {
                         y: (parent.height - self.height) / 2;
                         horizontal-stretch: 0;
                         chip-enabled: root.ledger-ready;
+                        manual-confirm: true;
+                        done-nonce: root.print-recap-done-nonce;
                         label: "Cetak";
                         done-label: "Terunduh";
                         icon-name: "print";
@@ -370,6 +373,8 @@ export component DuesView inherits VerticalLayout {
                     DownloadActionChip {
                         horizontal-stretch: 0;
                         chip-enabled: root.ledger-ready;
+                        manual-confirm: true;
+                        done-nonce: root.print-recap-done-nonce;
                         label: "Cetak";
                         done-label: "Terunduh";
                         icon-name: "print";
@@ -621,15 +626,18 @@ export component DuesView inherits VerticalLayout {
                         if root.is-admin : Rectangle {
                             width: 24px;
                             Rectangle {
-                                x: 3px; y: 15px;
+                                x: 3px;
+                                y: 15px + (dchk-ta.pressed && root.ledger-ready ? 1px : 0px);
                                 width: 16px; height: 16px;
                                 border-radius: 4px;
-                                background: row.checked ? Theme.accent : Theme.surface;
+                                background: row.checked ? Theme.accent : (dchk-ta.has-hover && root.ledger-ready ? Theme.surface-2 : Theme.surface);
                                 border-width: 1px;
-                                border-color: row.checked ? Theme.accent : Theme.border-strong.with-alpha(0.7);
+                                border-color: row.checked ? Theme.accent : (dchk-ta.has-hover && root.ledger-ready ? Theme.accent-border : Theme.border-strong.with-alpha(0.7));
                                 opacity: root.ledger-ready ? 1.0 : 0.4;
+                                animate background, border-color { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (dchk-ta.pressed ? 0ms : 90ms); easing: cubic-bezier(0.32, 0.72, 0, 1); }
                                 if row.checked : Icon { x: 2px; y: 2px; name: "check"; size: 12px; tint: Theme.accent-ink; }
-                                TouchArea {
+                                dchk-ta := TouchArea {
                                     enabled: root.ledger-ready;
                                     mouse-cursor: self.enabled ? pointer : default;
                                     clicked => { root.toggle-member-check(row.member-id); }
@@ -671,7 +679,7 @@ export component DuesView inherits VerticalLayout {
                             background: transparent;
                             Rectangle {
                                 x: (parent.width - 26px) / 2;
-                                y: 10px;
+                                y: 10px + (cell-ta.pressed && root.ledger-ready ? 1px : 0px);
                                 width: 26px;
                                 height: 26px;
                                 border-radius: 7px;
@@ -682,7 +690,12 @@ export component DuesView inherits VerticalLayout {
                                         : (cell.status-code == 3
                                             ? (cell-ta.has-hover ? Theme.surface-3 : transparent)
                                             : (cell-ta.has-hover ? Theme.surface-2.with-alpha(0.6) : transparent)));
-                                animate background { duration: Theme.t-fast; }
+                                border-width: (cell-ta.has-hover || cell-ta.pressed) && root.ledger-ready ? 1px : 0px;
+                                border-color: cell.status-code == 1
+                                    ? Theme.income-border
+                                    : (cell.status-code == 2 ? Theme.warning-border : Theme.border-strong.with-alpha(0.55));
+                                animate background, border-color { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (cell-ta.pressed ? 0ms : 90ms); easing: cubic-bezier(0.32, 0.72, 0, 1); }
 
                                 if cell.status-code > 0 : Icon {
                                     x: 6px; y: 6px; size: 14px;
@@ -866,15 +879,19 @@ export component DuesView inherits VerticalLayout {
                     if root.is-admin : Rectangle {
                         width: 48px; height: 48px;
                         Rectangle {
-                            x: 14px; y: 14px; width: 20px; height: 20px;
+                            x: 14px;
+                            y: 14px + (mchk-ta.pressed && root.ledger-ready ? 1px : 0px);
+                            width: 20px; height: 20px;
                             border-radius: 5px;
-                            background: row.checked ? Theme.accent : Theme.surface-2;
+                            background: row.checked ? Theme.accent : (mchk-ta.pressed && root.ledger-ready ? Theme.surface-3 : Theme.surface-2);
                             border-width: row.checked ? 0px : 1px;
-                            border-color: Theme.border-strong;
+                            border-color: mchk-ta.pressed && root.ledger-ready ? Theme.accent-border : Theme.border-strong;
+                            animate background, border-color { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (mchk-ta.pressed ? 0ms : 90ms); easing: cubic-bezier(0.32, 0.72, 0, 1); }
                             if row.checked : Icon { x: 4px; y: 4px; name: "check"; size: 12px; tint: Theme.accent-ink; }
                         }
                         opacity: root.ledger-ready ? 1.0 : 0.4;
-                        TouchArea {
+                        mchk-ta := TouchArea {
                             enabled: root.ledger-ready;
                             mouse-cursor: self.enabled ? pointer : default;
                             clicked => { root.toggle-member-check(row.member-id); }
@@ -945,34 +962,49 @@ export component DuesView inherits VerticalLayout {
                             height: 48px;
                             horizontal-stretch: 1;
                             border-radius: 8px;
-                            background: self.status == 1 ? Theme.income-bg
-                                : (self.status == 2 ? Theme.warning-bg : Theme.surface-2);
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 3px;
-                                Text {
-                                    text: root.month-names[row.cells[month.index].month-index];
-                                    font-family: Theme.font-mono;
-                                    font-size: 11.5px;
-                                    font-weight: 500;
-                                    color: Theme.text-muted;
-                                    horizontal-alignment: center;
-                                }
-                                HorizontalLayout {
+                            background: self.status == 1
+                                ? Theme.income-bg
+                                : (self.status == 2
+                                    ? Theme.warning-bg
+                                    : (mcell-ta.pressed && root.ledger-ready ? Theme.surface-3 : Theme.surface-2));
+                            border-width: mcell-ta.pressed && root.ledger-ready ? 1px : 0px;
+                            border-color: self.status == 1
+                                ? Theme.income-border
+                                : (self.status == 2 ? Theme.warning-border : Theme.accent-border.with-alpha(0.6));
+                            animate background, border-color { duration: Theme.t-fast; }
+                            Rectangle {
+                                width: 100%;
+                                height: 100%;
+                                y: mcell-ta.pressed && root.ledger-ready ? 1px : 0px;
+                                background: transparent;
+                                animate y { duration: Theme.reduced-motion ? 0ms : (mcell-ta.pressed ? 0ms : 90ms); easing: cubic-bezier(0.32, 0.72, 0, 1); }
+                                VerticalLayout {
                                     alignment: center;
-                                    if month.status > 0 : Icon {
-                                        name: month.status == 1 ? "check" : (month.status == 2 ? "circle-half" : "circle");
-                                        size: 14px;
-                                        tint: month.status == 1 ? Theme.income-strong : (month.status == 2 ? Theme.warning : Theme.text-muted);
+                                    spacing: 3px;
+                                    Text {
+                                        text: root.month-names[row.cells[month.index].month-index];
+                                        font-family: Theme.font-mono;
+                                        font-size: 11.5px;
+                                        font-weight: 500;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: center;
                                     }
-                                    if month.status == 0 : Text {
-                                        text: row.cells[month.index].label;
-                                        font-size: 13px;
-                                        color: Theme.text-faint;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        if month.status > 0 : Icon {
+                                            name: month.status == 1 ? "check" : (month.status == 2 ? "circle-half" : "circle");
+                                            size: 14px;
+                                            tint: month.status == 1 ? Theme.income-strong : (month.status == 2 ? Theme.warning : Theme.text-muted);
+                                        }
+                                        if month.status == 0 : Text {
+                                            text: row.cells[month.index].label;
+                                            font-size: 13px;
+                                            color: Theme.text-faint;
+                                        }
                                     }
                                 }
                             }
-                            TouchArea {
+                            mcell-ta := TouchArea {
                                 enabled: root.ledger-ready;
                                 mouse-cursor: self.enabled ? pointer : default;
                                 clicked => {

@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens.slint";
 import { Icon } from "../icons.slint";
-import { FinkasInput, LiquidSaveButton, PillTabItem, SlidingPillBar } from "../motion.slint";
+import { FinkasInput, HoldToConfirmButton, PillTabItem, SlidingPillBar } from "../motion.slint";
 import { ComposerMemberItem, QuickPayMonthItem, SimpleOption } from "types.slint";
 
 // ── Shared Wizard Helper Components ──────────────────────────────────────────
@@ -226,7 +226,7 @@ export component TransactionComposerModal inherits Rectangle {
     in-out property <int> active-tab: 0; // 0 = Iuran Anggota, 1 = Kas Operasional
     in-out property <int> current-step: 1; // 1, 2, 3
     in-out property <bool> form-is-income: true;
-    in-out property <string> form-nominal: "10000";
+    in-out property <string> form-nominal: "10.000";
     in-out property <string> form-keterangan: "";
     in-out property <int> form-bulan-index: 0; // 0..11
     in-out property <string> form-tahun: "2026";
@@ -234,6 +234,8 @@ export component TransactionComposerModal inherits Rectangle {
     in-out property <string> form-selected-cat-id: "";
     in-out property <string> form-selected-member-id: "";
     in property <string> form-error: "";
+    in property <int> error-nonce: 0;
+    in property <bool> closing-external: false;
     in property <int> liquid-save-state: 0;
     in property <[SimpleOption]> category-options: [];
     in property <[SimpleOption]> member-options: [];
@@ -265,6 +267,7 @@ export component TransactionComposerModal inherits Rectangle {
     callback clear-selected-members();
     callback member-search-changed(string);
     callback flow-changed(bool);
+    callback hold-started();
     callback submit-iuran();
     callback submit-ops();
     callback submit-edit();
@@ -282,21 +285,34 @@ export component TransactionComposerModal inherits Rectangle {
     property <bool> cat-picker-open: false;
     property <bool> member-picker-open: false;
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
     property <int> prev-step: 1;
     property <length> step-offset-x: 0px;
     property <int> shake-step: 0;
-    property <length> shake-x: root.shake-step == 1 ? -6px
-        : root.shake-step == 2 ? 6px
-        : root.shake-step == 3 ? -4px
-        : root.shake-step == 4 ? 3px : 0px;
+    property <length> shake-x: root.shake-step == 1 ? -5px
+        : root.shake-step == 2 ? 5px
+        : root.shake-step == 3 ? -3px
+        : root.shake-step == 4 ? 2px : 0px;
 
     property <string> step1-label: root.is-edit ? "Nominal" : (root.active-tab == 0 ? "Detail" : "Arus & Kategori");
     property <string> step2-label: root.is-edit ? "Rincian" : (root.active-tab == 0 ? "Anggota" : "Nominal");
     property <string> active-month-name: root.month-full[max(0, min(11, root.form-bulan-index))];
 
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
+
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
             root.cat-picker-open = false;
             root.member-picker-open = false;
             root.shake-step = 0;
@@ -319,11 +335,26 @@ export component TransactionComposerModal inherits Rectangle {
         }
     }
 
+    changed error-nonce => {
+        if (root.error-nonce > 0 && !Theme.reduced-motion) {
+            root.shake-step = 1;
+        }
+    }
+
     Timer {
         interval: 16ms;
         running: root.open && !root.entered;
         triggered() => {
             root.entered = true;
+        }
+    }
+
+    Timer {
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
         }
     }
 
@@ -336,7 +367,7 @@ export component TransactionComposerModal inherits Rectangle {
     }
 
     Timer {
-        interval: 48ms;
+        interval: 42ms;
         running: root.shake-step > 0;
         triggered() => {
             if (root.shake-step >= 5) {
@@ -348,11 +379,11 @@ export component TransactionComposerModal inherits Rectangle {
     }
 
     visible: root.open;
-    background: (root.open && root.entered) ? Theme.backdrop : transparent;
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
 
     animate background {
-        duration: Theme.reduced-motion ? 0ms : 170ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 170ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     // Backdrop dismiss area
@@ -360,7 +391,7 @@ export component TransactionComposerModal inherits Rectangle {
         width: 100%;
         height: 100%;
         enabled: root.open;
-        clicked => { root.dismissed(); }
+        clicked => { root.request-close(); }
     }
 
     // Centered frosted glass wizard sheet
@@ -378,28 +409,36 @@ export component TransactionComposerModal inherits Rectangle {
                             ? min(510px, parent.height - 32px)
                             : min(648px, parent.height - 32px)))));
         x: (parent.width - self.width) / 2 + root.shake-x;
-        y: max(16px, (parent.height - self.height) / 2) + ((root.open && root.entered) ? 0px : 16px);
+        y: max(16px, (parent.height - self.height) / 2) + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 16px : 10px)));
         border-radius: 20px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.97);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.97) : Theme.surface;
         backdrop-blur: (root.open && Theme.blur-enabled) ? 6px : 0px;
         border-width: 1px;
         border-color: root.shake-step > 0 ? Theme.danger-border : Theme.border;
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 14px;
-        drop-shadow-color: (root.open && root.entered) ? Theme.pop-shadow : transparent;
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 14px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? Theme.pop-shadow : transparent) : Theme.pop-shadow;
         clip: true;
 
         animate x {
-            duration: Theme.reduced-motion ? 0ms : 46ms;
-            easing: ease-in-out;
+            duration: Theme.reduced-motion ? 0ms : 42ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
         }
-        animate y, height {
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 220ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate height {
             duration: Theme.reduced-motion ? 0ms : 220ms;
             easing: cubic-bezier(0.22, 1, 0.36, 1);
         }
-        animate border-color, drop-shadow-color {
-            duration: Theme.reduced-motion ? 0ms : 170ms;
-            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        animate border-color {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? 130ms : 170ms);
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 170ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         // Swallow inner clicks so backdrop does not dismiss
@@ -422,16 +461,27 @@ export component TransactionComposerModal inherits Rectangle {
                     width: 40px;
                     height: 40px;
                     border-radius: 12px;
-                    background: Theme.accent-tint;
+                    background: (root.is-edit || root.active-tab == 0)
+                        ? Theme.accent-tint
+                        : (root.form-is-income ? Theme.income-bg : Theme.outflow-bg);
                     border-width: 1px;
-                    border-color: Theme.accent-border.with-alpha(0.6);
+                    border-color: (root.is-edit || root.active-tab == 0)
+                        ? Theme.accent-border.with-alpha(0.6)
+                        : (root.form-is-income ? Theme.income-border.with-alpha(0.8) : Theme.outflow-border.with-alpha(0.8));
+                    animate background, border-color { duration: Theme.t-fast; }
 
                     Icon {
-                        x: 11px;
-                        y: 11px;
-                        name: root.is-edit ? "edit" : "plus";
-                        size: 18px;
-                        tint: Theme.accent-strong;
+                        x: 10px;
+                        y: 10px;
+                        name: root.is-edit
+                            ? "edit"
+                            : (root.active-tab == 0
+                                ? "wallet"
+                                : (root.form-is-income ? "arrow-down-left" : "arrow-up-right"));
+                        size: 20px;
+                        tint: (root.is-edit || root.active-tab == 0)
+                            ? Theme.accent-strong
+                            : (root.form-is-income ? Theme.income-strong : Theme.outflow-strong);
                     }
                 }
 
@@ -479,7 +529,7 @@ export component TransactionComposerModal inherits Rectangle {
 
                     tc-cls-ta := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.dismissed(); }
+                        clicked => { root.request-close(); }
                     }
                 }
             }
@@ -566,7 +616,7 @@ export component TransactionComposerModal inherits Rectangle {
                     height: parent.height;
                     spacing: 10px;
                     animate x {
-                        duration: Theme.reduced-motion ? 0ms : 210ms;
+                        duration: Theme.reduced-motion ? 0ms : 180ms;
                         easing: cubic-bezier(0.22, 1, 0.36, 1);
                     }
 
@@ -893,11 +943,11 @@ export component TransactionComposerModal inherits Rectangle {
                 tc-body := VerticalLayout {
                     x: root.step-offset-x;
                     spacing: 14px;
-                    padding-right: (root.is-iuran && root.current-step == 3) ? 2px : 14px;
+                    padding-right: 14px;
                     padding-bottom: 6px;
                     alignment: start;
                     animate x {
-                        duration: Theme.reduced-motion ? 0ms : 210ms;
+                        duration: Theme.reduced-motion ? 0ms : 180ms;
                         easing: cubic-bezier(0.22, 1, 0.36, 1);
                     }
 
@@ -1017,10 +1067,10 @@ export component TransactionComposerModal inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 5px;
                                     for qn in [
-                                        { label: "10rb", val: "10000" },
-                                        { label: "20rb", val: "20000" },
-                                        { label: "50rb", val: "50000" },
-                                        { label: "100rb", val: "100000" },
+                                        { label: "10rb", val: "10.000" },
+                                        { label: "20rb", val: "20.000" },
+                                        { label: "50rb", val: "50.000" },
+                                        { label: "100rb", val: "100.000" },
                                     ] : Rectangle {
                                         height: 24px;
                                         border-radius: Theme.r-pill;
@@ -1062,7 +1112,7 @@ export component TransactionComposerModal inherits Rectangle {
                                 font-size: 14.5px;
                                 input-type: Theme.privacy-mode ? InputType.password : InputType.text;
                                 text <=> root.form-nominal;
-                                placeholder-text: "10000";
+                                placeholder-text: "10.000";
                                 edited(v) => { root.nominal-changed(v); }
                             }
                         }
@@ -1532,10 +1582,10 @@ export component TransactionComposerModal inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 5px;
                                     for qn in [
-                                        { label: "25rb", val: "25000" },
-                                        { label: "50rb", val: "50000" },
-                                        { label: "100rb", val: "100000" },
-                                        { label: "250rb", val: "250000" },
+                                        { label: "25rb", val: "25.000" },
+                                        { label: "50rb", val: "50.000" },
+                                        { label: "100rb", val: "100.000" },
+                                        { label: "250rb", val: "250.000" },
                                     ] : Rectangle {
                                         height: 24px;
                                         border-radius: Theme.r-pill;
@@ -1925,10 +1975,10 @@ export component TransactionComposerModal inherits Rectangle {
                                 HorizontalLayout {
                                     spacing: 5px;
                                     for qn in [
-                                        { label: "10rb", val: "10000" },
-                                        { label: "25rb", val: "25000" },
-                                        { label: "50rb", val: "50000" },
-                                        { label: "100rb", val: "100000" },
+                                        { label: "10rb", val: "10.000" },
+                                        { label: "25rb", val: "25.000" },
+                                        { label: "50rb", val: "50.000" },
+                                        { label: "100rb", val: "100.000" },
                                     ] : Rectangle {
                                         height: 24px;
                                         border-radius: Theme.r-pill;
@@ -2508,7 +2558,7 @@ export component TransactionComposerModal inherits Rectangle {
                         mouse-cursor: pointer;
                         clicked => {
                             if (root.current-step <= 1) {
-                                root.dismissed();
+                                root.request-close();
                             } else {
                                 root.current-step = root.current-step - 1;
                                 root.step-changed(root.current-step);
@@ -2584,16 +2634,28 @@ export component TransactionComposerModal inherits Rectangle {
                     }
                 }
 
-                if root.current-step == 3 : LiquidSaveButton {
+                if root.current-step == 3 : HoldToConfirmButton {
+                    property <bool> is-outflow: !root.is-iuran && !root.form-is-income;
                     horizontal-stretch: 0;
-                    min-width: 176px;
+                    min-width: 196px;
+                    height: 40px;
+                    corner-radius: 11px;
+                    hold-ms: 650;
                     label: root.is-edit
-                        ? "Simpan Koreksi"
-                        : (root.is-ops ? "Simpan Transaksi" : "Simpan Iuran");
-                    saving-label: "Menyimpan…";
-                    done-label: "Tersimpan";
-                    state: root.liquid-save-state;
-                    clicked => {
+                        ? "Tahan · Simpan Koreksi"
+                        : (root.is-ops ? "Tahan · Simpan Transaksi" : "Tahan · Simpan Iuran");
+                    hold-label: "Menahan…";
+                    busy-label: "Menyimpan…";
+                    icon-name: self.is-outflow ? "send" : "check-circle";
+                    accent-color: self.is-outflow ? Theme.outflow : Theme.accent;
+                    hover-color: self.is-outflow ? Theme.outflow-strong : Theme.accent-strong;
+                    ink-color: self.is-outflow ? (Theme.dark-mode ? #24060D : #FFFFFF) : Theme.accent-ink;
+                    track-color: self.is-outflow ? Theme.outflow-bg : Theme.accent-tint;
+                    border-tint: self.is-outflow ? Theme.outflow-border : Theme.accent-border;
+                    busy: root.liquid-save-state == 1;
+                    reset-nonce: root.error-nonce;
+                    hold-started => { root.hold-started(); }
+                    confirmed => {
                         if (root.is-edit) {
                             root.submit-edit();
                         } else if (root.is-ops) {
@@ -2606,6 +2668,8 @@ export component TransactionComposerModal inherits Rectangle {
             }
         }
     }
+
+    if root.closing : TouchArea { width: 100%; height: 100%; }
 }
 
 // ── Frosted QuickPay Rapel Modal (Bayar Iuran Kilat — Web Parity) ─────────────
@@ -2623,10 +2687,12 @@ export component QuickPayRapelModal inherits Rectangle {
     in-out property <string> tanggal: "";
     in-out property <string> note: "";
     in property <string> error-text: "";
+    in property <int> error-nonce: 0;
+    in property <bool> closing-external: false;
     in property <int> liquid-save-state: 0;
     in property <int> single-status: 0; // 0 = full/lunas, 1 = partial, 2 = overpayment/invalid
     in property <string> single-hint: "";
-    in property <string> nominal-placeholder: "10000";
+    in property <string> nominal-placeholder: "10.000";
     in property <[SimpleOption]> presets: [];
 
     callback dismissed();
@@ -2634,25 +2700,45 @@ export component QuickPayRapelModal inherits Rectangle {
     callback select-all-overdue();
     callback select-single-next();
     callback nominal-changed(string);
+    callback hold-started();
     callback submit();
 
     property <bool> is-rapel: root.selected-count > 1;
     property <bool> entered: Theme.reduced-motion;
+    property <bool> closing: false;
+    property <bool> active-visual: root.open && root.entered && !root.closing;
     property <int> shake-step: 0;
-    property <length> shake-x: root.shake-step == 1 ? -6px
-        : root.shake-step == 2 ? 6px
-        : root.shake-step == 3 ? -4px
-        : root.shake-step == 4 ? 3px : 0px;
+    property <length> shake-x: root.shake-step == 1 ? -5px
+        : root.shake-step == 2 ? 5px
+        : root.shake-step == 3 ? -3px
+        : root.shake-step == 4 ? 2px : 0px;
+
+    function request-close() {
+        if (root.closing) { return; }
+        if (Theme.reduced-motion) { root.dismissed(); }
+        else { root.closing = true; }
+    }
+
+    changed closing-external => {
+        if (root.closing-external) { root.request-close(); }
+    }
 
     changed open => {
         if (!root.open) {
             root.entered = Theme.reduced-motion;
+            root.closing = false;
             root.shake-step = 0;
         }
     }
 
     changed error-text => {
         if (root.error-text != "" && !Theme.reduced-motion) {
+            root.shake-step = 1;
+        }
+    }
+
+    changed error-nonce => {
+        if (root.error-nonce > 0 && !Theme.reduced-motion) {
             root.shake-step = 1;
         }
     }
@@ -2666,7 +2752,16 @@ export component QuickPayRapelModal inherits Rectangle {
     }
 
     Timer {
-        interval: 48ms;
+        interval: Theme.is-gpu ? 130ms : 100ms;
+        running: root.closing;
+        triggered() => {
+            root.closing = false;
+            root.dismissed();
+        }
+    }
+
+    Timer {
+        interval: 42ms;
         running: root.shake-step > 0;
         triggered() => {
             if (root.shake-step >= 5) {
@@ -2678,46 +2773,54 @@ export component QuickPayRapelModal inherits Rectangle {
     }
 
     visible: root.open;
-    background: (root.open && root.entered) ? Theme.backdrop : transparent;
+    background: Theme.is-gpu ? (root.active-visual ? Theme.backdrop : transparent) : Theme.backdrop;
 
     animate background {
-        duration: Theme.reduced-motion ? 0ms : 170ms;
-        easing: cubic-bezier(0.22, 1, 0.36, 1);
+        duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 170ms) : 0ms;
+        easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     TouchArea {
         width: 100%;
         height: 100%;
         enabled: root.open;
-        clicked => { root.dismissed(); }
+        clicked => { root.request-close(); }
     }
 
     Rectangle {
         width: min(490px, parent.width - 24px);
         height: min(max(380px, qp-body.preferred-height + 158px), parent.height - 32px);
         x: (parent.width - self.width) / 2 + root.shake-x;
-        y: max(16px, (parent.height - self.height) / 2) + ((root.open && root.entered) ? 0px : 16px);
+        y: max(16px, (parent.height - self.height) / 2) + (root.active-visual ? 0px : (root.closing ? (Theme.is-gpu ? 12px : 8px) : (Theme.is-gpu ? 16px : 10px)));
         border-radius: 20px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.97);
+        background: Theme.blur-enabled ? Theme.surface.with-alpha(Theme.dark-mode ? 0.94 : 0.97) : Theme.surface;
         backdrop-blur: (root.open && Theme.blur-enabled) ? 6px : 0px;
         border-width: 1px;
         border-color: root.shake-step > 0 ? Theme.danger-border : Theme.border;
-        drop-shadow-blur: 16px;
-        drop-shadow-offset-y: 14px;
-        drop-shadow-color: (root.open && root.entered) ? Theme.pop-shadow : transparent;
+        drop-shadow-blur: Theme.is-gpu ? 16px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 14px : 5px;
+        drop-shadow-color: Theme.is-gpu ? (root.active-visual ? Theme.pop-shadow : transparent) : Theme.pop-shadow;
         clip: true;
 
         animate x {
-            duration: Theme.reduced-motion ? 0ms : 46ms;
-            easing: ease-in-out;
+            duration: Theme.reduced-motion ? 0ms : 42ms;
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
         }
-        animate y, height {
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? (Theme.is-gpu ? 130ms : 100ms) : (Theme.is-gpu ? 210ms : 140ms));
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate height {
             duration: Theme.reduced-motion ? 0ms : 210ms;
             easing: cubic-bezier(0.22, 1, 0.36, 1);
         }
-        animate border-color, drop-shadow-color {
-            duration: Theme.reduced-motion ? 0ms : 170ms;
-            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        animate border-color {
+            duration: Theme.reduced-motion ? 0ms : (root.closing ? 130ms : 170ms);
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        animate drop-shadow-color {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (root.closing ? 130ms : 170ms) : 0ms;
+            easing: root.closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         TouchArea {
@@ -2787,7 +2890,7 @@ export component QuickPayRapelModal inherits Rectangle {
                     Icon { x: 8px; y: 8px; name: "close"; size: 16px; tint: Theme.text-muted; }
                     qp-cls-ta := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.dismissed(); }
+                        clicked => { root.request-close(); }
                     }
                 }
             }
@@ -3199,7 +3302,7 @@ export component QuickPayRapelModal inherits Rectangle {
                             input-type: Theme.privacy-mode ? InputType.password : InputType.text;
                             enabled: !root.is-rapel;
                             text <=> root.nominal;
-                            placeholder-text: Theme.privacy-mode ? "••••••" : (root.nominal-placeholder != "" ? root.nominal-placeholder : "10000");
+                            placeholder-text: Theme.privacy-mode ? "••••••" : (root.nominal-placeholder != "" ? root.nominal-placeholder : "10.000");
                             edited(v) => { root.nominal-changed(v); }
                         }
                     }
@@ -3356,23 +3459,39 @@ export component QuickPayRapelModal inherits Rectangle {
                     }
                     qp-batal-ta := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.dismissed(); }
+                        clicked => { root.request-close(); }
                     }
                 }
 
                 Rectangle { horizontal-stretch: 1; }
 
-                LiquidSaveButton {
+                HoldToConfirmButton {
                     horizontal-stretch: 0;
-                    min-width: 186px;
-                    label: "Simpan Pembayaran";
-                    saving-label: "Menyimpan…";
-                    done-label: "Tersimpan";
-                    disabled: root.selected-count == 0;
-                    state: root.liquid-save-state;
-                    clicked => { root.submit(); }
+                    min-width: 204px;
+                    height: 40px;
+                    corner-radius: 11px;
+                    hold-ms: 650;
+                    label: "Tahan · Bayar Iuran";
+                    hold-label: "Menahan…";
+                    busy-label: "Menyimpan…";
+                    icon-name: "wallet";
+                    accent-color: Theme.accent;
+                    hover-color: Theme.accent-strong;
+                    ink-color: Theme.accent-ink;
+                    track-color: Theme.accent-tint;
+                    border-tint: Theme.accent-border;
+                    enabled: root.selected-count > 0;
+                    busy: root.liquid-save-state == 1;
+                    reset-nonce: root.error-nonce;
+                    hold-started => { root.hold-started(); }
+                    confirmed => { root.submit(); }
                 }
             }
         }
+    }
+
+    if root.closing : TouchArea {
+        width: 100%;
+        height: 100%;
     }
 }

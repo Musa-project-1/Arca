@@ -9,7 +9,13 @@ import {
   receiptToResponse,
   OPERATIONS_COLLECTION
 } from '../api/_transaction-idempotency.ts';
-import { addTransaction, editTransaction, deleteDocument, addBulkTransactions } from '../api/_write-transactions.ts';
+import {
+  addTransaction,
+  editTransaction,
+  deleteDocument,
+  deleteBulkTransactions,
+  addBulkTransactions
+} from '../api/_write-transactions.ts';
 import { readTransactions, readGroupData } from '../api/_group-read.ts';
 import { decodeFields, encodeFields } from '../api/_sa.ts';
 
@@ -773,6 +779,88 @@ test('addBulkTransactions rejects per-row operationId when top-level operationId
     assert.equal(res.status, false);
     assert.match(res.message, /operationId/i);
     assert.equal((await readTransactions(GID, HEADERS)).length, 0);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('deleteBulkTransactions with operationId is idempotent and rejects mismatched ids fingerprint', async () => {
+  const memDb = new MemoryFirestore();
+  seedCategories(memDb);
+  const realFetch = globalThis.fetch;
+  let commitCount = 0;
+
+  globalThis.fetch = (url, opts) => {
+    if (opts?.method === 'POST' && String(url).includes(':commit')) {
+      const body = JSON.parse(opts.body || '{}');
+      if (!body.writes?.some((w) => w.update?.name?.includes('/audit/'))) {
+        commitCount += 1;
+      }
+    }
+    return memDb.handleFetch(url, opts);
+  };
+
+  const GID = 'GRP-IDEMP';
+  const HEADERS = { Authorization: 'Bearer mock-token' };
+
+  try {
+    const t1 = await addTransaction(GID, {
+      operationId: 'OP-BULK-DEL-SEED-1',
+      dataForm: {
+        tipeArus: 'Masuk', idKategori: 'KAT-1', idAnggota: 'ANG-1',
+        bulanIuran: 'Januari', tahunIuran: '2026', nominal: 10000, keterangan: 'Seed 1'
+      }
+    }, HEADERS);
+    const t2 = await addTransaction(GID, {
+      operationId: 'OP-BULK-DEL-SEED-2',
+      dataForm: {
+        tipeArus: 'Masuk', idKategori: 'KAT-1', idAnggota: 'ANG-2',
+        bulanIuran: 'Januari', tahunIuran: '2026', nominal: 10000, keterangan: 'Seed 2'
+      }
+    }, HEADERS);
+    assert.equal(t1.status, true);
+    assert.equal(t2.status, true);
+
+    // Seed proof docs to confirm they are removed alongside transactions
+    memDb.docs.set(`groups/${GID}/transaction_proofs/${t1.data.ID_Transaksi}`, encodeFields({
+      idTransaksi: t1.data.ID_Transaksi,
+      groupId: GID
+    }));
+    memDb.docs.set(`groups/${GID}/transaction_proofs/${t2.data.ID_Transaksi}`, encodeFields({
+      idTransaksi: t2.data.ID_Transaksi,
+      groupId: GID
+    }));
+
+    const commitsBeforeDelete = commitCount;
+    const delPayload = {
+      operationId: 'OP-BULK-DEL-1',
+      ids: [t1.data.ID_Transaksi, t2.data.ID_Transaksi]
+    };
+
+    const res1 = await deleteBulkTransactions(GID, delPayload, HEADERS);
+    assert.equal(res1.status, true);
+    assert.equal(res1.data.deleted, 2);
+    assert.deepEqual(res1.data.deletedIds, [t1.data.ID_Transaksi, t2.data.ID_Transaksi]);
+    assert.deepEqual(res1.data.notFoundIds, []);
+    assert.equal(commitCount, commitsBeforeDelete + 1, 'should execute exactly one commit');
+    assert.equal((await readTransactions(GID, HEADERS)).length, 0);
+    assert.equal(memDb.docs.has(`groups/${GID}/transaction_proofs/${t1.data.ID_Transaksi}`), false);
+    assert.equal(memDb.docs.has(`groups/${GID}/transaction_proofs/${t2.data.ID_Transaksi}`), false);
+
+    // Replay with same operationId returns cached receipt without re-committing
+    const res2 = await deleteBulkTransactions(GID, delPayload, HEADERS);
+    assert.equal(res2.status, true);
+    assert.deepEqual(res2.data, res1.data);
+    assert.equal(commitCount, commitsBeforeDelete + 1, 'replay must NOT re-commit');
+
+    // Mismatched ids with same operationId must reject
+    const resConflict = await deleteBulkTransactions(GID, {
+      operationId: 'OP-BULK-DEL-1',
+      ids: [t1.data.ID_Transaksi]
+    }, HEADERS);
+    assert.equal(resConflict.status, false);
+    assert.match(resConflict.message, /operation ID/i);
+    assert.equal(commitCount, commitsBeforeDelete + 1);
   } finally {
     globalThis.fetch = realFetch;
   }

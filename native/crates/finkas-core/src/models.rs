@@ -72,6 +72,25 @@ pub fn parse_monthly_fee_input(raw: &str) -> Result<i64, &'static str> {
     Ok(value)
 }
 
+/// Format raw user input digits with Indonesian dot thousands separators (`"100000"` -> `"100.000"`).
+pub fn format_digits_with_dots(raw: &str) -> String {
+    let digits: String = raw.chars().filter(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return String::new();
+    }
+    let stripped = digits.trim_start_matches('0');
+    let clean = if stripped.is_empty() { "0" } else { stripped };
+    let len = clean.len();
+    let mut out = String::with_capacity(len + len / 3);
+    for (i, ch) in clean.chars().enumerate() {
+        if i > 0 && (len - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 /// Legacy fallback dues window start.
 pub const GROUP_START_YEAR: i32 = 2025;
 pub const GROUP_START_MONTH: u32 = 11;
@@ -614,5 +633,18 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(custom.effective_monthly_fee(), 25_000);
+    }
+
+    #[test]
+    fn format_digits_with_dots_handles_edge_cases() {
+        assert_eq!(format_digits_with_dots(""), "");
+        assert_eq!(format_digits_with_dots("abc"), "");
+        assert_eq!(format_digits_with_dots("0"), "0");
+        assert_eq!(format_digits_with_dots("000"), "0");
+        assert_eq!(format_digits_with_dots("00123"), "123");
+        assert_eq!(format_digits_with_dots("100000"), "100.000");
+        assert_eq!(format_digits_with_dots("1250000"), "1.250.000");
+        assert_eq!(format_digits_with_dots("1.000.000"), "1.000.000");
+        assert_eq!(format_digits_with_dots("1000000000"), "1.000.000.000");
     }
 }

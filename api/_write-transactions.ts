@@ -741,3 +741,99 @@ export async function deleteDocument(gid: string, payload: Payload, headers: Fir
   await writeAuditLog(gid, DELETE_AUDIT[collection], `ID: ${id}`, headers);
   return response;
 }
+
+export const MAX_BULK_DELETE_TRANSACTIONS = 200;
+const BULK_DELETE_FETCH_CHUNK = 25;
+
+export async function deleteBulkTransactions(gid: string, payload: Payload, headers: FirestoreHeaders) {
+  const rawIds = Array.isArray(payload?.ids)
+    ? payload.ids
+    : (Array.isArray(payload?.idTransaksiList) ? payload.idTransaksiList : []);
+  if (!rawIds.length) return fail('Daftar ID transaksi tidak boleh kosong.');
+  if (rawIds.length > MAX_BULK_DELETE_TRANSACTIONS) {
+    return fail(`Maksimal ${MAX_BULK_DELETE_TRANSACTIONS} transaksi per penghapusan massal.`);
+  }
+
+  const seen = new Set<string>();
+  const normalizedIds: string[] = [];
+  for (const raw of rawIds) {
+    const parsed = parseDocId(raw);
+    if (parsed.error || !parsed.id) return fail(parsed.error || 'ID transaksi tidak valid.');
+    if (!seen.has(parsed.id)) {
+      seen.add(parsed.id);
+      normalizedIds.push(parsed.id);
+    }
+  }
+
+  const parsedOp = parseOperationId(payload?.operationId);
+  if (parsedOp.error) return fail(parsedOp.error);
+  const operationId = parsedOp.id;
+  let fingerprint: string|null = null;
+
+  if (operationId) {
+    fingerprint = computeRequestFingerprint('hapusTransaksiMassal', { ids: normalizedIds });
+    const existingReceipt = await getOperationReceipt(gid, operationId, headers);
+    if (existingReceipt) {
+      if (existingReceipt.fingerprint !== fingerprint) {
+        return fail('Permintaan ditolak: operation ID sudah digunakan dengan data berbeda.');
+      }
+      return receiptToResponse(existingReceipt);
+    }
+  }
+
+  const existingIds: string[] = [];
+  const notFoundIds: string[] = [];
+  for (let i = 0; i < normalizedIds.length; i += BULK_DELETE_FETCH_CHUNK) {
+    const chunk = normalizedIds.slice(i, i + BULK_DELETE_FETCH_CHUNK);
+    const results = await Promise.all(
+      chunk.map(async (id) => ({
+        id,
+        doc: await fsGet(`${col(gid, TRANSACTIONS_COLLECTION)}/${id}`, headers)
+      }))
+    );
+    for (const { id, doc } of results) {
+      if (doc && (!doc.groupId || doc.groupId === gid)) {
+        existingIds.push(id);
+      } else {
+        notFoundIds.push(id);
+      }
+    }
+  }
+
+  if (existingIds.length === 0) return fail('Transaksi tidak ditemukan.');
+
+  const writes: FirestoreWrite[] = [];
+  for (const id of existingIds) {
+    writes.push({ delete: docName(col(gid, TRANSACTIONS_COLLECTION), id) });
+    writes.push({ delete: docName(col(gid, PROOFS_COLLECTION), id) });
+  }
+
+  const response = ok(`${existingIds.length} transaksi berhasil dihapus secara permanen.`, {
+    deleted: existingIds.length,
+    deletedIds: existingIds,
+    notFoundIds
+  });
+
+  if (operationId && fingerprint) {
+    writes.push(buildReceiptWrite(gid, operationId, fingerprint, 'hapusTransaksiMassal', response));
+  }
+
+  try {
+    await fsCommit(writes, headers);
+  } catch (err) {
+    if (isPreconditionFailure(err) && operationId) {
+      const raced = await getOperationReceipt(gid, operationId, headers);
+      if (raced) {
+        if (raced.fingerprint !== fingerprint) {
+          return fail('Permintaan ditolak: operation ID sudah digunakan dengan data berbeda.');
+        }
+        return receiptToResponse(raced);
+      }
+    }
+    throw err;
+  }
+
+  const summary = `${existingIds.length} transaksi (${existingIds.slice(0, 5).join(', ')}${existingIds.length > 5 ? ', ...' : ''})`;
+  await writeAuditLog(gid, 'HAPUS_TRANSAKSI_MASSAL', summary, headers);
+  return response;
+}

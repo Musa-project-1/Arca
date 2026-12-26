@@ -16,7 +16,9 @@ export global Theme {
     in-out property <bool> dark-mode: false;
     in-out property <bool> privacy-mode: false;
     in-out property <bool> reduced-motion: false;
+    in-out property <bool> theme-switching: false;
     in-out property <bool> blur-enabled: false;
+    in-out property <bool> is-gpu: false;
     in-out property <bool> ambient-enabled: true;
     // 0 = Aurora, 1 = Mesh Glow, 2 = Dot Matrix, 3 = Horizon, 4 = Prisma
     in-out property <int> ambient-style: 0;
@@ -61,7 +63,7 @@ export global Theme {
 
     // ── Transition durations (respect reduced-motion) ─────────────────────────
     out property <duration> t-fast: reduced-motion ? 0ms : 110ms;
-    out property <duration> t-color: reduced-motion ? 0ms : 150ms;
+    out property <duration> t-color: (reduced-motion || theme-switching) ? 0ms : 150ms;
     out property <duration> t-tab: reduced-motion ? 0ms : 210ms;
     out property <duration> t-base: reduced-motion ? 0ms : 240ms;
     out property <duration> t-glider: reduced-motion ? 0ms : 300ms;
@@ -185,6 +187,8 @@ export global Theme {
         ? (palette-index == 1 ? #6EE7B7 : palette-index == 2 ? #FFFFFF : palette-index == 3 ? #C7D2FE : #93C5FD)
         : (palette-index == 1 ? #0B5D42 : palette-index == 2 ? #FFFFFF : palette-index == 3 ? #C7D2FE : #93C5FD);
 
+    out property <bool> sidebar-is-dark: dark-mode || palette-index == 0 || palette-index == 3;
+
     out property <color> sidebar-logo-bg: dark-mode
         ? (palette-index == 1 ? rgba(16, 185, 129, 0.18) : palette-index == 2 ? rgba(242, 243, 248, 0.14) : palette-index == 3 ? rgba(129, 140, 248, 0.20) : rgba(59, 130, 246, 0.18))
         : (palette-index == 1 ? #DFD8CB : palette-index == 2 ? #E7ECF3 : palette-index == 3 ? rgba(129, 140, 248, 0.24) : rgba(59, 130, 246, 0.22));
@@ -264,12 +268,12 @@ export global Theme {
         ? (palette-index == 3 ? rgba(250, 204, 21, 0.32) : rgba(251, 191, 36, 0.32))
         : (palette-index == 3 ? rgba(180, 83, 9, 0.28) : rgba(180, 83, 9, 0.28));
 
-    // Danger tokens (Deep Vermilion — destructive actions & errors ONLY)
-    out property <color> danger: dark-mode ? #F97316 : #C2410C;
-    out property <color> danger-strong: dark-mode ? #FB923C : #9A3412;
-    out property <color> danger-bg: dark-mode ? rgba(249, 115, 22, 0.16) : rgba(194, 65, 12, 0.11);
-    out property <color> danger-border: dark-mode ? rgba(249, 115, 22, 0.36) : rgba(194, 65, 12, 0.30);
-    out property <color> danger-ink: dark-mode ? #1C0900 : #FFFFFF;
+    // Danger tokens (Crimson Red — destructive actions & errors ONLY)
+    out property <color> danger: dark-mode ? #EF4444 : #DC2626;
+    out property <color> danger-strong: dark-mode ? #F87171 : #B91C1C;
+    out property <color> danger-bg: dark-mode ? rgba(239, 68, 68, 0.16) : rgba(220, 38, 38, 0.10);
+    out property <color> danger-border: dark-mode ? rgba(239, 68, 68, 0.36) : rgba(220, 38, 38, 0.28);
+    out property <color> danger-ink: #FFFFFF;
 
     // ── Hybrid Kinetic & Kasi Mascot accents ──────────────────────────────────
     out property <color> hybrid-brand: dark-mode

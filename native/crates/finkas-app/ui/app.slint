@@ -1,10 +1,11 @@
 import { Button, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "tokens.slint";
-import { Icon } from "icons.slint";
+import { BrandLogo, Icon } from "icons.slint";
 import {
     AmbientAurora,
     KineticCard,
     OdoAmount,
+    OdoSlot,
     SplashLaunchOverlay,
     ThemeWipeOverlay,
     ToastItem,
@@ -79,11 +80,118 @@ export {
     SuperAdminItem,
 }
 
+component WindowControlsBar inherits HorizontalLayout {
+    in property <bool> maximized: false;
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+
+    horizontal-stretch: 0;
+    spacing: 4px;
+
+    // Minimize (—)
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 36px;
+        height: 32px;
+        border-radius: 8px;
+        background: min-ta.pressed ? Theme.surface-3 : (min-ta.has-hover ? Theme.surface-2 : transparent);
+        animate background { duration: Theme.t-fast; }
+        Rectangle {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 1px) / 2;
+            width: 10px;
+            height: 1px;
+            background: min-ta.has-hover ? Theme.text-main : Theme.text-muted;
+        }
+        min-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.minimize(); }
+        }
+    }
+
+    // Maximize / Restore
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 36px;
+        height: 32px;
+        border-radius: 8px;
+        background: max-ta.pressed ? Theme.surface-3 : (max-ta.has-hover ? Theme.surface-2 : transparent);
+        animate background { duration: Theme.t-fast; }
+
+        if !root.maximized : Rectangle {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            background: transparent;
+            border-width: 1px;
+            border-color: max-ta.has-hover ? Theme.text-main : Theme.text-muted;
+        }
+
+        if root.maximized : Rectangle {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            background: transparent;
+
+            // Back square (top-right)
+            Rectangle {
+                x: 2px;
+                y: 0px;
+                width: 8px;
+                height: 8px;
+                background: transparent;
+                border-width: 1px;
+                border-color: max-ta.has-hover ? Theme.text-main : Theme.text-muted;
+            }
+            // Front square (bottom-left)
+            Rectangle {
+                x: 0px;
+                y: 2px;
+                width: 8px;
+                height: 8px;
+                background: max-ta.pressed ? Theme.surface-3 : (max-ta.has-hover ? Theme.surface-2 : Theme.surface);
+                border-width: 1px;
+                border-color: max-ta.has-hover ? Theme.text-main : Theme.text-muted;
+            }
+        }
+
+        max-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.toggle-maximize(); }
+        }
+    }
+
+    // Close (×)
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 36px;
+        height: 32px;
+        border-radius: 8px;
+        background: cls-ta.pressed ? #C50F1F : (cls-ta.has-hover ? #E81123 : transparent);
+        animate background { duration: Theme.t-fast; }
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            name: "close";
+            size: 13px;
+            tint: (cls-ta.has-hover || cls-ta.pressed) ? #FFFFFF : Theme.text-muted;
+        }
+        cls-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.close(); }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     forward-focus: key-scope;
     title: "Finkas — Kas Organisasi";
     icon: @image-url("../assets/finkas-icon.png");
     default-font-family: "IBM Plex Sans";
+    no-frame: !root.is-android;
     preferred-width: 1280px;
     preferred-height: 820px;
     min-width: 360px;
@@ -100,7 +208,22 @@ export component AppWindow inherits Window {
     }
 
     out property <bool> is-desktop: root.width >= 860px;
-    property <bool> dock-inspector: root.is-desktop && root.width >= 1340px;
+    out property <bool> dock-inspector: root.is-desktop && root.width >= 1340px;
+    in-out property <bool> is-android: false;
+    in-out property <bool> window-maximized: false;
+    in-out property <bool> haptics-enabled: true;
+    in-out property <int> closing-modal-id: 0;
+    in-out property <int> login-error-nonce: 0;
+    in-out property <int> pin-error-nonce: 0;
+    in-out property <int> form-error-nonce: 0;
+    in-out property <int> quickpay-error-nonce: 0;
+    in-out property <bool> master-busy: false;
+    in-out property <bool> super-admin-loading: false;
+    in-out property <bool> attachment-busy: false;
+    in-out property <int> export-history-csv-done-nonce: 0;
+    in-out property <int> export-report-csv-done-nonce: 0;
+    in-out property <int> print-report-html-done-nonce: 0;
+    in-out property <int> print-recap-done-nonce: 0;
     property <bool> narrow-desktop: root.is-desktop && root.width < 1024px;
     property <bool> narrow-expanded: false;
     out property <bool> sidebar-folded: root.narrow-desktop ? !root.narrow-expanded : root.sidebar-collapsed;
@@ -121,6 +244,12 @@ export component AppWindow inherits Window {
     // 0=Iuran, 1=Riwayat, 2=Statistik, 3=Laporan, 4=Master Data, 5=Antrean, 6=Audit, 7=Pengaturan
     in-out property <int> active-nav: 0;
     in-out property <bool> cascade-entered: true;
+
+    changed active-nav => {
+        if (!Theme.reduced-motion) {
+            root.cascade-entered = false;
+        }
+    }
 
     // ── Live Connection & Session ───────────────────────────────────────────
     in-out property <string> connection-label: "Memuat...";
@@ -149,6 +278,9 @@ export component AppWindow inherits Window {
     in-out property <string> kpi-masuk-text: "Rp 0";
     in-out property <string> kpi-keluar-text: "−Rp 0";
     in-out property <float> kpi-roll-phase: 0.0;
+    in-out property <[OdoSlot]> kpi-saldo-slots: [];
+    in-out property <[OdoSlot]> kpi-masuk-slots: [];
+    in-out property <[OdoSlot]> kpi-keluar-slots: [];
 
     // ── Dues Matrix View ────────────────────────────────────────────────────
     in-out property <int> dues-year: 2026;
@@ -208,14 +340,20 @@ export component AppWindow inherits Window {
     in-out property <bool> master-new-cat-is-income: true;
     in-out property <string> master-cat-error: "";
     in-out property <string> master-monthly-fee-input: "10000";
+    in-out property <string> master-saved-monthly-fee: "";
     in-out property <string> monthly-fee-text: "Rp 10.000/bln";
     in-out property <string> master-kas-start-input: "";
+    in-out property <string> master-saved-kas-start: "";
     in-out property <string> master-skipped-input: "";
     in-out property <[SkippedMonthItem]> master-skipped-months: [];
     in-out property <string> master-pay-bank: "";
+    in-out property <string> master-saved-pay-bank: "";
     in-out property <string> master-pay-number: "";
+    in-out property <string> master-saved-pay-number: "";
     in-out property <string> master-pay-holder: "";
+    in-out property <string> master-saved-pay-holder: "";
     in-out property <string> master-pay-whatsapp: "";
+    in-out property <string> master-saved-pay-whatsapp: "";
     in-out property <string> master-rules-error: "";
     in-out property <[GroupAdminItem]> group-admin-rows: [];
     in-out property <[SuperAdminItem]> super-admin-rows: [];
@@ -259,7 +397,7 @@ export component AppWindow inherits Window {
     in-out property <bool> backup-busy: false;
     in-out property <bool> snapshot-busy: false;
     in-out property <string> vault-mode: "os-keyring";
-    in-out property <string> update-status-text: "Versi terpasang: Finkas v2.1.5";
+    in-out property <string> update-status-text: "Versi terpasang: Finkas v2.1.6";
     in-out property <string> update-notes: "";
     in-out property <bool> update-available: false;
     in-out property <bool> update-checking: false;
@@ -389,6 +527,14 @@ export component AppWindow inherits Window {
     in-out property <float> medallion-halo-progress: 0.0;
     property <int> preview-medallion-ms: 0;
     property <int> hero-sweep-nonce: 0;
+    property <bool> prev-loading: false;
+
+    changed is-loading => {
+        if (root.prev-loading && !root.is-loading && root.ledger-ready) {
+            root.hero-sweep-nonce += 1;
+        }
+        root.prev-loading = root.is-loading;
+    }
 
     changed medallion-stage => {
         if (root.medallion-stage == 2 && root.medallion-tone == 0) {
@@ -396,19 +542,26 @@ export component AppWindow inherits Window {
         }
     }
 
-    // ── Theme Circular Wipe ─────────────────────────────────────────────────
-    property <bool> theme-wipe-active: false;
-    property <float> theme-wipe-progress: 0.0;
-    property <color> theme-wipe-color: Theme.accent;
+    // ── Theme Snapshot Wipe (Left-to-Right Curtain) ─────────────────────────
+    in-out property <image> theme-wipe-snapshot;
+    in-out property <bool> theme-wipe-active: false;
+    in-out property <float> theme-wipe-progress: 0.0;
+    in-out property <color> theme-wipe-accent: Theme.accent;
     property <int> theme-wipe-ms: 0;
 
-    function trigger-theme-wipe() {
-        if (!Theme.reduced-motion) {
-            root.theme-wipe-color = Theme.accent;
-            root.theme-wipe-ms = 0;
+    callback theme-wipe-finished();
+
+    public function start-theme-wipe() {
+        if (Theme.reduced-motion) {
+            root.theme-wipe-active = false;
             root.theme-wipe-progress = 0.0;
-            root.theme-wipe-active = true;
+            root.theme-wipe-ms = 0;
+            root.theme-wipe-finished();
+            return;
         }
+        root.theme-wipe-ms = 0;
+        root.theme-wipe-progress = 0.0;
+        root.theme-wipe-active = true;
     }
 
     function trigger-cascade() {
@@ -430,11 +583,12 @@ export component AppWindow inherits Window {
         running: root.theme-wipe-active;
         triggered() => {
             root.theme-wipe-ms += 16;
-            root.theme-wipe-progress = min(1.0, root.theme-wipe-ms / 340.0);
-            if (root.theme-wipe-ms >= 340) {
+            root.theme-wipe-progress = min(1.0, root.theme-wipe-ms / 320.0);
+            if (root.theme-wipe-ms >= 320) {
                 root.theme-wipe-active = false;
                 root.theme-wipe-progress = 0.0;
                 root.theme-wipe-ms = 0;
+                root.theme-wipe-finished();
             }
         }
     }
@@ -507,6 +661,12 @@ export component AppWindow inherits Window {
     in-out property <[KasiParticle]> kasi-particles: [];
 
     // ── Callbacks ───────────────────────────────────────────────────────────
+    callback window-drag();
+    callback window-drag-resize(int);
+    callback window-minimize();
+    callback window-toggle-maximize();
+    callback window-close();
+
     callback nav-selected(int);
     callback group-selected(string);
     callback refresh-requested();
@@ -522,6 +682,8 @@ export component AppWindow inherits Window {
     callback toggle-dark-mode();
     callback toggle-privacy-mode();
     callback toggle-reduced-motion();
+    callback toggle-haptics-enabled();
+    callback haptic-feedback(int);
     callback toggle-ambient();
     callback select-ambient-style(int);
     callback toggle-show-splash-screen();
@@ -572,6 +734,7 @@ export component AppWindow inherits Window {
     callback master-add-category(string, bool);
     callback master-request-delete-category(string, string);
     callback master-save-monthly-fee(string);
+    callback master-monthly-fee-changed(string);
     callback master-save-kas-start(string);
     callback master-add-skipped-month(string);
     callback master-remove-skipped-month(string);
@@ -668,6 +831,7 @@ export component AppWindow inherits Window {
     callback dismiss-toast(int);
     callback toast-action-clicked(int);
     callback toast-hover-changed(int, bool);
+    callback toast-stack-hover-changed(bool);
 
     // Kasi & Pointer
     callback kasi-booped();
@@ -718,7 +882,9 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (ev.modifiers.control && (ev.text == "r" || ev.text == "R")) {
-                root.refresh-requested();
+                if (!root.is-loading) {
+                    root.refresh-requested();
+                }
                 return accept;
             }
             if (ev.modifiers.control && ev.text == "1") {
@@ -780,33 +946,62 @@ export component AppWindow inherits Window {
                     spacing: root.height < 580px ? 1px : root.height < 700px ? 4px : 6px;
 
                     // Brand Header
-                    if !root.sidebar-folded : HorizontalLayout {
-                        spacing: 8px;
+                    if !root.sidebar-folded : Rectangle {
                         height: 38px;
-                        Rectangle {
-                            width: 32px; height: 32px; y: 3px;
-                            border-radius: 9px;
-                            background: Theme.sidebar-logo-bg;
-                            Image {
-                                x: 4px; y: 4px; width: 24px; height: 24px;
-                                source: @image-url("../assets/finkas-icon.png");
+                        background: transparent;
+
+                        if !root.is-android : TouchArea {
+                            property <bool> drag-armed: false;
+                            property <length> down-x: 0px;
+                            property <length> down-y: 0px;
+                            width: 100%;
+                            height: 100%;
+                            pointer-event(ev) => {
+                                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                    self.drag-armed = true;
+                                    self.down-x = self.mouse-x;
+                                    self.down-y = self.mouse-y;
+                                } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                                    self.drag-armed = false;
+                                }
                             }
+                            moved => {
+                                if (self.drag-armed && (Math.abs(self.mouse-x - self.down-x) >= 3px || Math.abs(self.mouse-y - self.down-y) >= 3px)) {
+                                    self.drag-armed = false;
+                                    root.window-drag();
+                                }
+                            }
+                            double-clicked => { root.window-toggle-maximize(); }
                         }
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            Text { text: "Finkas"; font-family: Theme.font-display; font-size: 15px; font-weight: 700; color: Theme.sidebar-text; letter-spacing: -0.2px; }
-                            Text { text: root.is-admin ? (root.is-super-admin ? "Super Admin" : "Pengurus") : "Anggota"; font-size: 11px; font-weight: 500; color: Theme.sidebar-faint; }
-                        }
-                        Rectangle {
-                            width: 28px; height: 28px; y: 5px;
-                            border-radius: 7px;
-                            background: sb-ta.has-hover ? Theme.sidebar-hover : transparent;
-                            animate background { duration: Theme.t-fast; }
-                            Icon { x: 7px; y: 7px; name: "sidebar"; size: 14px; tint: Theme.sidebar-muted; }
-                            sb-ta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.toggle-sidebar(); }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            height: 38px;
+                            Rectangle {
+                                width: 32px; height: 32px; y: 3px;
+                                border-radius: 9px;
+                                background: Theme.sidebar-logo-bg;
+                                BrandLogo {
+                                    x: 4px; y: 4px; width: 24px; height: 24px;
+                                    dark: Theme.sidebar-is-dark;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Text { text: "Finkas"; font-family: Theme.font-display; font-size: 15px; font-weight: 700; color: Theme.sidebar-text; letter-spacing: -0.2px; }
+                                Text { text: root.is-admin ? (root.is-super-admin ? "Super Admin" : "Pengurus") : "Anggota"; font-size: 11px; font-weight: 500; color: Theme.sidebar-faint; }
+                            }
+                            Rectangle {
+                                width: 28px; height: 28px; y: 5px;
+                                border-radius: 7px;
+                                background: sb-ta.has-hover ? Theme.sidebar-hover : transparent;
+                                animate background { duration: Theme.t-fast; }
+                                Icon { x: 7px; y: 7px; name: "sidebar"; size: 14px; tint: Theme.sidebar-muted; }
+                                sb-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-sidebar(); }
+                                }
                             }
                         }
                     }
@@ -819,9 +1014,9 @@ export component AppWindow inherits Window {
                                 width: 32px; height: 32px;
                                 border-radius: 9px;
                                 background: Theme.sidebar-logo-bg;
-                                Image {
+                                BrandLogo {
                                     x: 4px; y: 4px; width: 24px; height: 24px;
-                                    source: @image-url("../assets/finkas-icon.png");
+                                    dark: Theme.sidebar-is-dark;
                                 }
                                 TouchArea {
                                     mouse-cursor: pointer;
@@ -857,43 +1052,67 @@ export component AppWindow inherits Window {
                         color: Theme.sidebar-faint;
                     }
 
-                    for nav in [
-                        { id: 0, label: "Matriks Iuran", icon: "table" },
-                        { id: 1, label: "Riwayat", icon: "history" },
-                        { id: 2, label: "Statistik", icon: "chart" },
-                        { id: 3, label: "Laporan Kas", icon: "report" },
-                    ] : Rectangle {
-                        height: 34px;
-                        border-radius: 8px;
-                        background: root.active-nav == nav.id ? Theme.sidebar-active-bg : (nv-ta.has-hover ? Theme.sidebar-hover : transparent);
-                        animate background { duration: Theme.t-fast; }
-                        HorizontalLayout {
-                            padding-left: root.sidebar-folded ? 0px : 10px;
-                            padding-right: root.sidebar-folded ? 0px : 10px;
-                            spacing: root.sidebar-folded ? 0px : 9px;
-                            alignment: root.sidebar-folded ? center : start;
-                            Icon {
-                                y: 9px;
-                                name: nav.icon;
-                                size: 16px;
-                                tint: root.active-nav == nav.id ? Theme.sidebar-active-text : Theme.sidebar-muted;
-                            }
-                            if !root.sidebar-folded : Text {
-                                text: nav.label;
-                                font-size: 13px;
-                                font-weight: root.active-nav == nav.id ? 600 : 500;
-                                color: root.active-nav == nav.id ? Theme.sidebar-active-text : Theme.sidebar-text;
-                                vertical-alignment: center;
+                    Rectangle {
+                        height: 148px; // 4 * 34px + 3 * 4px
+                        background: transparent;
+
+                        VerticalLayout {
+                            width: 100%;
+                            spacing: 4px;
+
+                            for nav in [
+                                { id: 0, label: "Matriks Iuran", icon: "table" },
+                                { id: 1, label: "Riwayat", icon: "history" },
+                                { id: 2, label: "Statistik", icon: "chart" },
+                                { id: 3, label: "Laporan Kas", icon: "report" },
+                            ] : Rectangle {
+                                height: 34px;
+                                border-radius: 8px;
+                                background: root.active-nav == nav.id ? Theme.sidebar-active-bg : (nv-ta.has-hover ? Theme.sidebar-hover : transparent);
+                                animate background { duration: Theme.t-fast; }
+                                HorizontalLayout {
+                                    padding-left: root.sidebar-folded ? 0px : 10px;
+                                    padding-right: root.sidebar-folded ? 0px : 10px;
+                                    spacing: root.sidebar-folded ? 0px : 9px;
+                                    alignment: root.sidebar-folded ? center : start;
+                                    Icon {
+                                        y: 9px;
+                                        name: nav.icon;
+                                        size: 16px;
+                                        tint: root.active-nav == nav.id ? Theme.sidebar-active-text : Theme.sidebar-muted;
+                                    }
+                                    if !root.sidebar-folded : Text {
+                                        text: nav.label;
+                                        font-size: 13px;
+                                        font-weight: root.active-nav == nav.id ? 600 : 500;
+                                        color: root.active-nav == nav.id ? Theme.sidebar-active-text : Theme.sidebar-text;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                nv-ta := TouchArea { Tooltip { text: @markdown("\{nav.label}"); }
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if (root.active-nav != nav.id) {
+                                            root.active-nav = nav.id;
+                                            root.trigger-cascade();
+                                        }
+                                        root.nav-selected(nav.id);
+                                    }
+                                }
                             }
                         }
-                        nv-ta := TouchArea { Tooltip { text: @markdown("\{nav.label}"); }
-                            mouse-cursor: pointer;
-                            clicked => {
-                                if (root.active-nav != nav.id) {
-                                    root.active-nav = nav.id;
-                                    root.trigger-cascade();
-                                }
-                                root.nav-selected(nav.id);
+
+                        Rectangle {
+                            x: 0px;
+                            y: max(0, min(3, root.active-nav)) * 38px + 7px;
+                            width: 3px;
+                            height: 20px;
+                            border-radius: 2px;
+                            background: Theme.sidebar-active-text;
+                            visible: root.active-nav >= 0 && root.active-nav <= 3;
+                            animate y {
+                                duration: Theme.reduced-motion ? 0ms : 170ms;
+                                easing: cubic-bezier(0.22, 1, 0.36, 1);
                             }
                         }
                     }
@@ -992,6 +1211,7 @@ export component AppWindow inherits Window {
                         content-width: self.visible-width;
                         VerticalLayout {
                             alignment: start;
+                            padding-right: 10px;
                             spacing: 2px;
                             for g in root.groups : Rectangle {
                                 height: 32px;
@@ -1054,7 +1274,7 @@ export component AppWindow inherits Window {
                         width: 100%;
                         height: 52px;
                         padding-left: root.is-desktop ? 20px : 12px;
-                        padding-right: root.is-desktop ? 20px : 12px;
+                        padding-right: 12px;
                         spacing: root.is-desktop ? 6px : 4px;
 
                         if root.is-desktop : HorizontalLayout {
@@ -1120,7 +1340,34 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+
+                            if root.is-desktop && !root.is-android : TouchArea {
+                                property <bool> drag-armed: false;
+                                property <length> down-x: 0px;
+                                property <length> down-y: 0px;
+                                width: 100%;
+                                height: 100%;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                        self.drag-armed = true;
+                                        self.down-x = self.mouse-x;
+                                        self.down-y = self.mouse-y;
+                                    } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                                        self.drag-armed = false;
+                                    }
+                                }
+                                moved => {
+                                    if (self.drag-armed && (Math.abs(self.mouse-x - self.down-x) >= 3px || Math.abs(self.mouse-y - self.down-y) >= 3px)) {
+                                        self.drag-armed = false;
+                                        root.window-drag();
+                                    }
+                                }
+                                double-clicked => { root.window-toggle-maximize(); }
+                            }
+                        }
 
                         // Command Palette trigger (borderless surface-2 pill)
                         Rectangle {
@@ -1160,10 +1407,15 @@ export component AppWindow inherits Window {
                             horizontal-stretch: 0;
                             y: 10px; width: 32px; height: 32px;
                             border-radius: 8px;
-                            background: rf-ta.has-hover ? Theme.surface-2 : transparent;
+                            background: (!root.is-loading && rf-ta.has-hover) ? Theme.surface-2 : transparent;
                             animate background { duration: Theme.t-fast; }
-                            Icon { x: 8px; y: 8px; name: "sync"; size: 16px; tint: Theme.text-muted; }
-                            rf-ta := TouchArea { Tooltip { text: @markdown("Sinkronkan"); } mouse-cursor: pointer; clicked => { root.refresh-requested(); } }
+                            Icon { x: 8px; y: 8px; name: "sync"; size: 16px; tint: Theme.text-muted; opacity: root.is-loading ? 0.45 : 1.0; }
+                            rf-ta := TouchArea {
+                                enabled: !root.is-loading;
+                                Tooltip { text: @markdown("Sinkronkan"); }
+                                mouse-cursor: root.is-loading ? default : pointer;
+                                clicked => { root.refresh-requested(); }
+                            }
                         }
 
                         // Privacy toggle (ghost 32×32)
@@ -1312,6 +1564,27 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+
+                        if root.is-desktop && !root.is-android : Rectangle {
+                            horizontal-stretch: 0;
+                            width: 10px;
+                            background: transparent;
+                        }
+
+                        if root.is-desktop && !root.is-android : Rectangle {
+                            horizontal-stretch: 0;
+                            y: (parent.height - 22px) / 2;
+                            width: 1px;
+                            height: 22px;
+                            background: Theme.border.with-alpha(0.65);
+                        }
+
+                        if root.is-desktop && !root.is-android : WindowControlsBar {
+                            maximized: root.window-maximized;
+                            minimize() => { root.window-minimize(); }
+                            toggle-maximize() => { root.window-toggle-maximize(); }
+                            close() => { root.window-close(); }
+                        }
                     }
                 }
 
@@ -1329,53 +1602,352 @@ export component AppWindow inherits Window {
                     TouchArea { mouse-cursor: pointer; clicked => { root.update-banner-clicked(); } }
                 }
 
-                // Main Scrollable Workspace Content
-                ScrollView {
+                // Full-Right Topbar Layout 2: Scrollable Workspace + Docked Right Inspector below Topbar
+                HorizontalLayout {
                     vertical-stretch: 1;
-                    content-width: self.visible-width;
 
-                    HorizontalLayout {
-                        alignment: center;
-                        width: parent.width;
+                    // Main Scrollable Workspace Content
+                    ScrollView {
+                        horizontal-stretch: 1;
+                        vertical-stretch: 1;
+                        content-width: self.visible-width;
 
-                    VerticalLayout {
-                        alignment: start;
-                        width: min(1240px, parent.width - (root.is-desktop ? 48px : 24px));
-                        padding-top: 22px;
-                        padding-bottom: 32px;
-                        spacing: 18px;
+                        HorizontalLayout {
+                            alignment: center;
+                            width: parent.width;
 
-                        if root.active-nav == 1 : HorizontalLayout {
-                            spacing: 10px;
-                            Text { text: "Saldo kas aktif"; font-size: 13px; color: Theme.text-muted; vertical-alignment: center; }
-                            OdoAmount {
-                                horizontal-stretch: 1;
-                                value-text: root.ledger-unavailable ? "—" : root.kpi-saldo-text;
-                                privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                font-size: 18px;
-                                use-sans: true;
-                            }
-                        }
+                        VerticalLayout {
+                            alignment: start;
+                            width: min(1240px, parent.width - (root.is-desktop ? 48px : 24px));
+                            padding-top: 22px;
+                            padding-bottom: 32px;
+                            spacing: 18px;
 
-                        if root.active-nav == 0 && root.center-w >= 800px : HorizontalLayout {
+                        // Compact 3-card KPI strip on Riwayat, Statistik, and Laporan Kas
+                        if root.active-nav >= 1 && root.active-nav <= 3 && root.center-w >= 800px : HorizontalLayout {
                             vertical-stretch: 0;
-                            spacing: 14px;
+                            spacing: 12px;
 
                             KineticCard {
-                                horizontal-stretch: 1.4;
+                                horizontal-stretch: 1.3;
                                 hero-wash: true;
+                                corner-radius: 14px;
                                 entered: root.cascade-entered;
                                 stagger-index: 0;
+                                instant-opacity: true;
                                 sweep-nonce: root.hero-sweep-nonce;
                                 VerticalLayout {
-                                    padding: root.center-w < 940px ? 12px : 20px;
-                                    spacing: 10px;
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 11px;
+                                    padding-bottom: 11px;
+                                    spacing: 4px;
                                     HorizontalLayout {
                                         spacing: 8px;
                                         Text {
                                             horizontal-stretch: 1;
                                             text: "Saldo Kas Aktif";
-                                            font-size: 12px;
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.hero-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 19px;
+                                            border-radius: Theme.r-pill;
+                                            background: Theme.hero-chip-bg;
+                                            HorizontalLayout {
+                                                padding-left: 7px; padding-right: 7px;
+                                                Text {
+                                                    text: root.dues-collected-pct + "% iuran";
+                                                    font-family: Theme.font-mono;
+                                                    font-size: 10px;
+                                                    font-weight: 600;
+                                                    color: Theme.hero-chip-text;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    OdoAmount {
+                                        value-text: root.ledger-unavailable ? "—" : root.kpi-saldo-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-saldo-slots;
+                                        privacy: !root.ledger-unavailable && Theme.privacy-mode;
+                                        font-size: root.center-w >= 1100px ? 22px : 19px;
+                                        font-weight: 700;
+                                        use-sans: true;
+                                        on-hero: true;
+                                        value-color: Theme.hero-text;
+                                        roll-phase: root.kpi-roll-phase;
+                                    }
+                                }
+                            }
+
+                            KineticCard {
+                                horizontal-stretch: 1;
+                                clickable: true;
+                                corner-radius: 14px;
+                                entered: root.cascade-entered;
+                                stagger-index: 1;
+                                instant-opacity: true;
+                                clicked => {
+                                    root.active-nav = 1;
+                                    root.history-flow-filter = 1;
+                                    root.history-flow-changed(1);
+                                    root.nav-selected(1);
+                                }
+                                VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 11px;
+                                    padding-bottom: 11px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            width: 20px; height: 20px;
+                                            border-radius: 6px;
+                                            background: Theme.income-bg;
+                                            Icon { x: 4px; y: 4px; name: "arrow-down-left"; size: 12px; tint: Theme.income-strong; }
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "Pemasukan";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Icon { y: 4px; name: "arrow-right"; size: 12px; tint: Theme.income-strong; }
+                                    }
+                                    OdoAmount {
+                                        value-text: root.ledger-unavailable ? "—" : root.kpi-masuk-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-masuk-slots;
+                                        privacy: !root.ledger-unavailable && Theme.privacy-mode;
+                                        font-size: root.center-w >= 1100px ? 20px : 17.5px;
+                                        font-weight: 700;
+                                        use-sans: true;
+                                        value-color: Theme.income;
+                                        roll-phase: root.kpi-roll-phase;
+                                    }
+                                }
+                            }
+
+                            KineticCard {
+                                horizontal-stretch: 1;
+                                clickable: true;
+                                corner-radius: 14px;
+                                entered: root.cascade-entered;
+                                stagger-index: 2;
+                                instant-opacity: true;
+                                clicked => {
+                                    root.active-nav = 1;
+                                    root.history-flow-filter = 2;
+                                    root.history-flow-changed(2);
+                                    root.nav-selected(1);
+                                }
+                                VerticalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 16px;
+                                    padding-top: 11px;
+                                    padding-bottom: 11px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            width: 20px; height: 20px;
+                                            border-radius: 6px;
+                                            background: Theme.outflow-bg;
+                                            Icon { x: 4px; y: 4px; name: "arrow-up-right"; size: 12px; tint: Theme.outflow-strong; }
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "Pengeluaran";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Icon { y: 4px; name: "arrow-right"; size: 12px; tint: Theme.text-muted; }
+                                    }
+                                    OdoAmount {
+                                        value-text: root.ledger-unavailable ? "—" : root.kpi-keluar-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-keluar-slots;
+                                        privacy: !root.ledger-unavailable && Theme.privacy-mode;
+                                        font-size: root.center-w >= 1100px ? 20px : 17.5px;
+                                        font-weight: 700;
+                                        use-sans: true;
+                                        value-color: Theme.outflow;
+                                        roll-phase: root.kpi-roll-phase;
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.active-nav >= 1 && root.active-nav <= 3 && root.center-w < 800px : VerticalLayout {
+                            vertical-stretch: 0;
+                            spacing: 8px;
+
+                            KineticCard {
+                                hero-wash: true;
+                                hover-glow: false;
+                                flat-shadow: true;
+                                corner-radius: 13px;
+                                entered: root.cascade-entered;
+                                stagger-index: 0;
+                                instant-opacity: true;
+                                sweep-nonce: root.hero-sweep-nonce;
+                                VerticalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    padding-top: 10px;
+                                    padding-bottom: 10px;
+                                    spacing: 4px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "Saldo Kas Aktif";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.hero-muted;
+                                            vertical-alignment: center;
+                                        }
+                                        Rectangle {
+                                            horizontal-stretch: 0;
+                                            height: 18px;
+                                            border-radius: Theme.r-pill;
+                                            background: Theme.hero-chip-bg;
+                                            HorizontalLayout {
+                                                padding-left: 7px; padding-right: 7px;
+                                                Text {
+                                                    text: root.dues-collected-pct + "% iuran";
+                                                    font-family: Theme.font-mono;
+                                                    font-size: 9.5px;
+                                                    font-weight: 600;
+                                                    color: Theme.hero-chip-text;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    OdoAmount {
+                                        value-text: root.ledger-unavailable ? "—" : root.kpi-saldo-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-saldo-slots;
+                                        privacy: !root.ledger-unavailable && Theme.privacy-mode;
+                                        font-size: 19px;
+                                        font-weight: 700;
+                                        use-sans: true;
+                                        on-hero: true;
+                                        value-color: Theme.hero-text;
+                                        roll-phase: root.kpi-roll-phase;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                KineticCard {
+                                    horizontal-stretch: 1;
+                                    hover-glow: false;
+                                    flat-shadow: true;
+                                    corner-radius: 12px;
+                                    entered: root.cascade-entered;
+                                    stagger-index: 1;
+                                    instant-opacity: true;
+                                    VerticalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        padding-top: 9px;
+                                        padding-bottom: 9px;
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            Rectangle {
+                                                horizontal-stretch: 0;
+                                                width: 18px; height: 18px;
+                                                border-radius: 5px;
+                                                background: Theme.income-bg;
+                                                Icon { x: 3.5px; y: 3.5px; name: "arrow-down-left"; size: 11px; tint: Theme.income-strong; }
+                                            }
+                                            Text { text: "Pemasukan"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                                        }
+                                        OdoAmount {
+                                            value-text: root.ledger-unavailable ? "—" : root.kpi-masuk-text;
+                                            slots: root.ledger-unavailable ? [] : root.kpi-masuk-slots;
+                                            privacy: !root.ledger-unavailable && Theme.privacy-mode;
+                                            font-size: 14.5px;
+                                            font-weight: 700;
+                                            use-sans: true;
+                                            value-color: Theme.income;
+                                            roll-phase: root.kpi-roll-phase;
+                                        }
+                                    }
+                                }
+
+                                KineticCard {
+                                    horizontal-stretch: 1;
+                                    hover-glow: false;
+                                    flat-shadow: true;
+                                    corner-radius: 12px;
+                                    entered: root.cascade-entered;
+                                    stagger-index: 2;
+                                    instant-opacity: true;
+                                    VerticalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        padding-top: 9px;
+                                        padding-bottom: 9px;
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: 5px;
+                                            Rectangle {
+                                                horizontal-stretch: 0;
+                                                width: 18px; height: 18px;
+                                                border-radius: 5px;
+                                                background: Theme.outflow-bg;
+                                                Icon { x: 3.5px; y: 3.5px; name: "arrow-up-right"; size: 11px; tint: Theme.outflow-strong; }
+                                            }
+                                            Text { text: "Pengeluaran"; font-size: 10.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
+                                        }
+                                        OdoAmount {
+                                            value-text: root.ledger-unavailable ? "—" : root.kpi-keluar-text;
+                                            slots: root.ledger-unavailable ? [] : root.kpi-keluar-slots;
+                                            privacy: !root.ledger-unavailable && Theme.privacy-mode;
+                                            font-size: 14.5px;
+                                            font-weight: 700;
+                                            use-sans: true;
+                                            value-color: Theme.outflow;
+                                            roll-phase: root.kpi-roll-phase;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.active-nav == 0 && root.center-w >= 800px : HorizontalLayout {
+                            vertical-stretch: 0;
+                            spacing: 16px;
+
+                            KineticCard {
+                                horizontal-stretch: 1.4;
+                                min-height: root.center-w >= 1100px ? 168px : 152px;
+                                hero-wash: true;
+                                entered: root.cascade-entered;
+                                stagger-index: 0;
+                                sweep-nonce: root.hero-sweep-nonce;
+                                VerticalLayout {
+                                    padding: root.center-w < 940px ? 16px : 24px;
+                                    spacing: 12px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: "Saldo Kas Aktif";
+                                            font-size: 13px;
                                             font-weight: 600;
                                             color: Theme.hero-muted;
                                             vertical-alignment: center;
@@ -1400,8 +1972,9 @@ export component AppWindow inherits Window {
                                     }
                                     OdoAmount {
                                         value-text: root.ledger-unavailable ? "—" : root.kpi-saldo-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-saldo-slots;
                                         privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                        font-size: root.center-w >= 1100px ? 34px : 28px;
+                                        font-size: root.center-w >= 1100px ? 38px : 32px;
                                         font-weight: 700;
                                         use-sans: true;
                                         on-hero: true;
@@ -1488,16 +2061,16 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         Rectangle {
-                                            height: 5px;
+                                            height: 6px;
                                             border-radius: 3px;
                                             background: Theme.hero-track;
                                             Rectangle {
                                                 x: 0px;
                                                 width: parent.width * max(0.0, min(1.0, root.dues-collected-pct / 100.0));
-                                                height: 5px;
+                                                height: 6px;
                                                 border-radius: 3px;
                                                 background: Theme.hero-fill;
-                                                animate width { duration: Theme.t-base; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                                animate width { duration: Theme.reduced-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                             }
                                         }
                                     }
@@ -1506,6 +2079,7 @@ export component AppWindow inherits Window {
 
                             KineticCard {
                                 horizontal-stretch: 1;
+                                min-height: root.center-w >= 1100px ? 168px : 152px;
                                 clickable: true;
                                 entered: root.cascade-entered;
                                 stagger-index: 1;
@@ -1516,21 +2090,21 @@ export component AppWindow inherits Window {
                                     root.nav-selected(1);
                                 }
                                 VerticalLayout {
-                                    padding: root.center-w < 940px ? 12px : 20px;
-                                    spacing: 10px;
+                                    padding: root.center-w < 940px ? 16px : 24px;
+                                    spacing: 12px;
                                     HorizontalLayout {
                                         spacing: 8px;
                                         Rectangle {
                                             horizontal-stretch: 0;
-                                            width: 24px; height: 24px;
-                                            border-radius: 7px;
+                                            width: 28px; height: 28px;
+                                            border-radius: 8px;
                                             background: Theme.income-bg;
-                                            Icon { x: 5px; y: 5px; name: "arrow-down-left"; size: 14px; tint: Theme.income-strong; }
+                                            Icon { x: 6px; y: 6px; name: "arrow-down-left"; size: 16px; tint: Theme.income-strong; }
                                         }
                                         Text {
                                             horizontal-stretch: 1;
                                             text: "Pemasukan";
-                                            font-size: 12px;
+                                            font-size: 13px;
                                             font-weight: 600;
                                             color: Theme.text-muted;
                                             vertical-alignment: center;
@@ -1538,21 +2112,22 @@ export component AppWindow inherits Window {
                                     }
                                     OdoAmount {
                                         value-text: root.ledger-unavailable ? "—" : root.kpi-masuk-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-masuk-slots;
                                         privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                        font-size: root.center-w >= 1100px ? 24px : 20px;
+                                        font-size: root.center-w >= 1100px ? 28px : 22px;
                                         font-weight: 700;
                                         use-sans: true;
                                         value-color: Theme.income;
                                         roll-phase: root.kpi-roll-phase;
                                     }
                                     Rectangle {
-                                        height: 3px;
+                                        height: 3.5px;
                                         background: transparent;
                                         Rectangle {
                                             x: 0px;
                                             y: 0px;
                                             width: parent.width * 0.36;
-                                            height: 3px;
+                                            height: 3.5px;
                                             border-radius: 2px;
                                             background: Theme.income;
                                         }
@@ -1562,7 +2137,7 @@ export component AppWindow inherits Window {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: "Iuran & setoran masuk";
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             color: Theme.text-faint;
                                             overflow: elide;
                                             vertical-alignment: center;
@@ -1574,6 +2149,7 @@ export component AppWindow inherits Window {
 
                             KineticCard {
                                 horizontal-stretch: 1;
+                                min-height: root.center-w >= 1100px ? 168px : 152px;
                                 clickable: true;
                                 entered: root.cascade-entered;
                                 stagger-index: 2;
@@ -1584,21 +2160,21 @@ export component AppWindow inherits Window {
                                     root.nav-selected(1);
                                 }
                                 VerticalLayout {
-                                    padding: root.center-w < 940px ? 12px : 20px;
-                                    spacing: 10px;
+                                    padding: root.center-w < 940px ? 16px : 24px;
+                                    spacing: 12px;
                                     HorizontalLayout {
                                         spacing: 8px;
                                         Rectangle {
                                             horizontal-stretch: 0;
-                                            width: 24px; height: 24px;
-                                            border-radius: 7px;
+                                            width: 28px; height: 28px;
+                                            border-radius: 8px;
                                             background: Theme.outflow-bg;
-                                            Icon { x: 5px; y: 5px; name: "arrow-up-right"; size: 14px; tint: Theme.outflow-strong; }
+                                            Icon { x: 6px; y: 6px; name: "arrow-up-right"; size: 16px; tint: Theme.outflow-strong; }
                                         }
                                         Text {
                                             horizontal-stretch: 1;
                                             text: "Pengeluaran";
-                                            font-size: 12px;
+                                            font-size: 13px;
                                             font-weight: 600;
                                             color: Theme.text-muted;
                                             vertical-alignment: center;
@@ -1607,21 +2183,22 @@ export component AppWindow inherits Window {
                                     // Rose-red Theme.outflow + true minus (−)
                                     OdoAmount {
                                         value-text: root.ledger-unavailable ? "—" : root.kpi-keluar-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-keluar-slots;
                                         privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                        font-size: root.center-w >= 1100px ? 24px : 20px;
+                                        font-size: root.center-w >= 1100px ? 28px : 22px;
                                         font-weight: 700;
                                         use-sans: true;
                                         value-color: Theme.outflow;
                                         roll-phase: root.kpi-roll-phase;
                                     }
                                     Rectangle {
-                                        height: 3px;
+                                        height: 3.5px;
                                         background: transparent;
                                         Rectangle {
                                             x: 0px;
                                             y: 0px;
                                             width: parent.width * 0.36;
-                                            height: 3px;
+                                            height: 3.5px;
                                             border-radius: 2px;
                                             background: Theme.outflow-spark;
                                         }
@@ -1631,7 +2208,7 @@ export component AppWindow inherits Window {
                                         Text {
                                             horizontal-stretch: 1;
                                             text: "Akumulasi keluar kas";
-                                            font-size: 11.5px;
+                                            font-size: 12px;
                                             color: Theme.text-faint;
                                             overflow: elide;
                                             vertical-alignment: center;
@@ -1656,8 +2233,8 @@ export component AppWindow inherits Window {
                                 sweep-nonce: root.hero-sweep-nonce;
                                 corner-radius: 16px;
                                 VerticalLayout {
-                                    padding: 16px;
-                                    spacing: 8px;
+                                    padding: 18px;
+                                    spacing: 10px;
                                     HorizontalLayout {
                                         spacing: 7px;
                                         Text {
@@ -1688,8 +2265,9 @@ export component AppWindow inherits Window {
                                     }
                                     OdoAmount {
                                         value-text: root.ledger-unavailable ? "—" : root.kpi-saldo-text;
+                                        slots: root.ledger-unavailable ? [] : root.kpi-saldo-slots;
                                         privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                        font-size: 26px;
+                                        font-size: 29px;
                                         font-weight: 700;
                                         use-sans: true;
                                         on-hero: true;
@@ -1762,6 +2340,7 @@ export component AppWindow inherits Window {
                                             height: 4px;
                                             border-radius: 2px;
                                             background: Theme.hero-fill;
+                                            animate width { duration: Theme.reduced-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                         }
                                     }
                                 }
@@ -1775,8 +2354,8 @@ export component AppWindow inherits Window {
                                     stagger-index: 1;
                                     corner-radius: 14px;
                                     VerticalLayout {
-                                        padding: 13px;
-                                        spacing: 6px;
+                                        padding: 15px;
+                                        spacing: 8px;
                                         HorizontalLayout {
                                             spacing: 6px;
                                             Rectangle {
@@ -1790,8 +2369,9 @@ export component AppWindow inherits Window {
                                         }
                                         OdoAmount {
                                             value-text: root.ledger-unavailable ? "—" : root.kpi-masuk-text;
+                                            slots: root.ledger-unavailable ? [] : root.kpi-masuk-slots;
                                             privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                            font-size: 15.5px;
+                                            font-size: 17px;
                                             font-weight: 700;
                                             use-sans: true;
                                             value-color: Theme.income;
@@ -1806,8 +2386,8 @@ export component AppWindow inherits Window {
                                     stagger-index: 2;
                                     corner-radius: 14px;
                                     VerticalLayout {
-                                        padding: 13px;
-                                        spacing: 6px;
+                                        padding: 15px;
+                                        spacing: 8px;
                                         HorizontalLayout {
                                             spacing: 6px;
                                             Rectangle {
@@ -1821,8 +2401,9 @@ export component AppWindow inherits Window {
                                         }
                                         OdoAmount {
                                             value-text: root.ledger-unavailable ? "—" : root.kpi-keluar-text;
+                                            slots: root.ledger-unavailable ? [] : root.kpi-keluar-slots;
                                             privacy: !root.ledger-unavailable && Theme.privacy-mode;
-                                            font-size: 15.5px;
+                                            font-size: 17px;
                                             font-weight: 700;
                                             use-sans: true;
                                             value-color: Theme.outflow;
@@ -1841,6 +2422,7 @@ export component AppWindow inherits Window {
                             active-year: root.dues-year;
                             is-admin: root.is-admin && root.admin-view-mode == "admin";
                             is-loading: root.is-loading;
+                            print-recap-done-nonce: root.print-recap-done-nonce;
                             search-query <=> root.dues-search;
                             filter-mode <=> root.dues-filter-mode;
                             active-count: root.dues-active-count;
@@ -1909,6 +2491,7 @@ export component AppWindow inherits Window {
                             is-admin: root.is-admin && root.admin-view-mode == "admin";
                             is-loading: root.is-loading;
                             ledger-ready: root.ledger-ready;
+                            export-csv-done-nonce: root.export-history-csv-done-nonce;
                             search-query <=> root.history-search;
                             flow-filter <=> root.history-flow-filter;
                             category-options: root.category-options;
@@ -1964,6 +2547,8 @@ export component AppWindow inherits Window {
                             is-desktop: root.is-desktop;
                             ledger-ready: root.ledger-ready;
                             cascade-entered: root.cascade-entered;
+                            export-csv-done-nonce: root.export-report-csv-done-nonce;
+                            print-html-done-nonce: root.print-report-html-done-nonce;
                             month-label: root.report-month-label;
                             opening-text: root.report-opening;
                             income-text: root.report-income;
@@ -1985,6 +2570,8 @@ export component AppWindow inherits Window {
                             cascade-entered: root.cascade-entered;
                             is-admin: root.is-admin && root.admin-view-mode == "admin";
                             is-super-admin: root.is-super-admin;
+                            busy: root.master-busy;
+                            super-admin-loading: root.super-admin-loading;
                             active-group-id: root.active-group-id;
                             active-group-name: root.active-group-name;
                             active-tab <=> root.master-tab;
@@ -2003,13 +2590,19 @@ export component AppWindow inherits Window {
                             cat-error <=> root.master-cat-error;
 
                             monthly-fee-input <=> root.master-monthly-fee-input;
+                            saved-monthly-fee: root.master-saved-monthly-fee;
                             kas-start-input <=> root.master-kas-start-input;
+                            saved-kas-start: root.master-saved-kas-start;
                             skipped-month-input <=> root.master-skipped-input;
                             skipped-months: root.master-skipped-months;
                             pay-bank <=> root.master-pay-bank;
+                            saved-pay-bank: root.master-saved-pay-bank;
                             pay-number <=> root.master-pay-number;
+                            saved-pay-number: root.master-saved-pay-number;
                             pay-holder <=> root.master-pay-holder;
+                            saved-pay-holder: root.master-saved-pay-holder;
                             pay-whatsapp <=> root.master-pay-whatsapp;
+                            saved-pay-whatsapp: root.master-saved-pay-whatsapp;
                             rules-error <=> root.master-rules-error;
 
                             group-admin-rows: root.group-admin-rows;
@@ -2043,6 +2636,7 @@ export component AppWindow inherits Window {
                             request-delete-category(id, n) => { root.master-request-delete-category(id, n); }
                             save-monthly-fee(v) => { root.master-save-monthly-fee(v); }
                             save-kas-start(v) => { root.master-save-kas-start(v); }
+                            monthly-fee-changed(v) => { root.master-monthly-fee-changed(v); }
                             add-skipped-month(v) => { root.master-add-skipped-month(v); }
                             remove-skipped-month(v) => { root.master-remove-skipped-month(v); }
                             save-payment-account(b, num, h, w) => { root.master-save-payment-account(b, num, h, w); }
@@ -2101,6 +2695,8 @@ export component AppWindow inherits Window {
                         if root.active-nav == 7 : SettingsView {
                             cascade-entered: root.cascade-entered;
                             is-desktop: root.is-desktop;
+                            is-android: root.is-android;
+                            haptics-enabled: root.haptics-enabled;
                             is-admin: root.is-admin && root.admin-view-mode == "admin";
                             active-group-name: root.active-group-name;
 
@@ -2128,9 +2724,12 @@ export component AppWindow inherits Window {
                             update-checking: root.update-checking;
 
                             select-palette(i) => {
-                                Theme.palette-index = i;
-                                root.trigger-theme-wipe();
-                                root.toggle-palette(i);
+                                if (i != Theme.palette-index) {
+                                    if (!root.rust-connected) {
+                                        Theme.palette-index = i;
+                                    }
+                                    root.toggle-palette(i);
+                                }
                             }
                             select-ambient-style(i) => {
                                 Theme.ambient-style = i;
@@ -2143,14 +2742,14 @@ export component AppWindow inherits Window {
                                 root.preview-splash-requested();
                             }
                             set-theme-mode(m) => {
-                                if (m == 0) {
-                                    Theme.dark-mode = false;
-                                    root.sync-color-scheme(false);
-                                    root.trigger-theme-wipe();
-                                } else if (m == 1) {
-                                    Theme.dark-mode = true;
-                                    root.sync-color-scheme(true);
-                                    root.trigger-theme-wipe();
+                                if (!root.rust-connected) {
+                                    if (m == 0) {
+                                        Theme.dark-mode = false;
+                                        root.sync-color-scheme(false);
+                                    } else if (m == 1) {
+                                        Theme.dark-mode = true;
+                                        root.sync-color-scheme(true);
+                                    }
                                 }
                                 root.set-theme-mode(m);
                             }
@@ -2158,6 +2757,7 @@ export component AppWindow inherits Window {
                             toggle-privacy() => { root.toggle-privacy-mode(); }
                             toggle-auto-privacy-blur() => { root.toggle-auto-privacy-blur(); }
                             toggle-reduced-motion() => { root.toggle-reduced-motion(); }
+                            toggle-haptics-enabled() => { root.toggle-haptics-enabled(); }
                             toggle-ambient() => { root.toggle-ambient(); }
                             toggle-kasi() => { root.kasi-action-hide(); }
                             pick-backup-folder() => { root.settings-pick-backup-folder(); }
@@ -2308,7 +2908,6 @@ export component AppWindow inherits Window {
                     }
                     }
                 }
-            }
 
             // ── ZONE 3: Docked Right Inspector (Wide Desktop >= 1340px) ─────
             if root.dock-inspector && root.inspector-open : RightInspector {
@@ -2319,6 +2918,7 @@ export component AppWindow inherits Window {
                 is-admin: root.is-admin && root.admin-view-mode == "admin";
                 kasi-visible: root.kasi-visible;
                 liquid-save-state: root.liquid-save-state;
+                attachment-busy: root.attachment-busy;
 
                 priority-members: root.priority-members;
                 unpaid-member-count: root.dues-unpaid-member-count;
@@ -2362,20 +2962,27 @@ export component AppWindow inherits Window {
                 category-options: root.category-options;
                 member-options: root.member-options;
                 form-error: root.form-error;
+                form-error-nonce: root.form-error-nonce;
 
                 close-requested() => { root.inspector-open = false; root.inspector-closed(); }
+                hold-started() => { root.haptic-feedback(0); }
                 switch-mode(m) => { root.inspector-mode = m; }
                 toggle-palette(i) => {
-                    Theme.palette-index = i;
-                    root.trigger-theme-wipe();
-                    root.toggle-palette(i);
+                    if (i != Theme.palette-index) {
+                        if (!root.rust-connected) {
+                            Theme.palette-index = i;
+                        }
+                        root.toggle-palette(i);
+                    }
                 }
                 toggle-dark-mode() => {
-                    Theme.dark-mode = !Theme.dark-mode;
-                    root.sync-color-scheme(Theme.dark-mode);
-                    root.trigger-theme-wipe();
+                    if (!root.rust-connected) {
+                        Theme.dark-mode = !Theme.dark-mode;
+                        root.sync-color-scheme(Theme.dark-mode);
+                    }
                     root.toggle-dark-mode();
                 }
+                nominal-changed(v) => { root.composer-nominal-changed(v); }
                 toggle-privacy-mode() => { root.toggle-privacy-mode(); }
                 toggle-ambient() => { root.toggle-ambient(); }
                 select-ambient-style(i) => {
@@ -2479,6 +3086,8 @@ export component AppWindow inherits Window {
                     root.inspector-submit-edit();
                 }
             }
+                }
+            }
         }
 
         // ── ZONE 4A: 30px Desktop Status Bar ────────────────────────────────
@@ -2543,7 +3152,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Text { horizontal-stretch: 0; text: root.wib-clock; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                Text { horizontal-stretch: 0; text: "v2.1.5"; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.accent-strong; vertical-alignment: center; }
+                Text { horizontal-stretch: 0; text: "v2.1.6"; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.accent-strong; vertical-alignment: center; }
             }
         }
 
@@ -2553,6 +3162,19 @@ export component AppWindow inherits Window {
             height: 68px;
             background: Theme.surface;
             Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.border.with-alpha(0.55); }
+            Rectangle {
+                property <int> slot: (root.active-nav >= 4 || root.mobile-more-open) ? 4 : max(0, min(3, root.active-nav));
+                x: 4px + self.slot * ((parent.width - 8px) / 5) + (((parent.width - 8px) / 5) - 28px) / 2;
+                y: 0px;
+                width: 28px;
+                height: 3px;
+                border-radius: 2px;
+                background: Theme.accent;
+                animate x {
+                    duration: Theme.reduced-motion ? 0ms : 180ms;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+            }
             for m[idx] in [
                 { id: 0, label: "Iuran", icon: "table" },
                 { id: 1, label: "Riwayat", icon: "history" },
@@ -2666,22 +3288,78 @@ export component AppWindow inherits Window {
     }
 
     // ── Inspector Overlay (Medium Desktop 860-1339px Slide-Over + Mobile Bottom Sheet) ──
-    if root.inspector-open && ((root.is-desktop && !root.dock-inspector) || (!root.is-desktop && root.inspector-mode != "theme")) : Rectangle {
+    if root.inspector-open && ((root.is-desktop && !root.dock-inspector) || (!root.is-desktop && root.inspector-mode != "theme")) : insp-overlay := Rectangle {
         width: 100%;
         height: 100%;
-        background: root.is-desktop ? rgba(8, 13, 22, 0.34) : rgba(8, 13, 22, 0.56);
+        property <bool> insp-entered: Theme.reduced-motion;
+        property <bool> insp-closing: false;
+        property <bool> insp-active: self.insp-entered && !self.insp-closing;
+        property <bool> ext-close: root.closing-modal-id == 10;
+
+        function request-insp-close() {
+            if (self.insp-closing) { return; }
+            if (Theme.reduced-motion) {
+                root.closing-modal-id = 0;
+                root.inspector-open = false;
+                root.inspector-closed();
+            } else {
+                self.insp-closing = true;
+            }
+        }
+
+        changed ext-close => {
+            if (self.ext-close) { self.request-insp-close(); }
+        }
+
+        Timer {
+            interval: 16ms;
+            running: !parent.insp-entered;
+            triggered() => { parent.insp-entered = true; }
+        }
+        Timer {
+            interval: Theme.is-gpu ? 130ms : 110ms;
+            running: parent.insp-closing;
+            triggered() => {
+                parent.insp-closing = false;
+                root.closing-modal-id = 0;
+                root.inspector-open = false;
+                root.inspector-closed();
+            }
+        }
+        background: Theme.is-gpu
+            ? (self.insp-active
+                ? (root.is-desktop ? rgba(8, 13, 22, 0.34) : rgba(8, 13, 22, 0.56))
+                : transparent)
+            : (root.is-desktop ? rgba(8, 13, 22, 0.34) : rgba(8, 13, 22, 0.56));
+        animate background {
+            duration: (Theme.is-gpu && !Theme.reduced-motion) ? (self.insp-closing ? 130ms : 160ms) : 0ms;
+            easing: self.insp-closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
         TouchArea {
             width: 100%;
             height: 100%;
-            clicked => { root.inspector-open = false; root.inspector-closed(); }
+            clicked => { insp-overlay.request-insp-close(); }
         }
 
         RightInspector {
-            x: root.is-desktop ? (parent.width - 312px) : 0px;
-            y: root.is-desktop ? 0px : (parent.height - self.height);
+            x: root.is-desktop
+                ? (parent.insp-active ? (parent.width - 312px) : parent.width)
+                : 0px;
+            y: root.is-desktop
+                ? 0px
+                : (parent.insp-active ? (parent.height - self.height) : parent.height);
+            animate x {
+                duration: Theme.reduced-motion ? 0ms : (parent.insp-closing ? (Theme.is-gpu ? 130ms : 110ms) : (Theme.is-gpu ? 220ms : 160ms));
+                easing: parent.insp-closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            animate y {
+                duration: Theme.reduced-motion ? 0ms : (parent.insp-closing ? (Theme.is-gpu ? 130ms : 110ms) : (Theme.is-gpu ? 240ms : 160ms));
+                easing: parent.insp-closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
+            }
             width: root.is-desktop ? 312px : parent.width;
             height: root.is-desktop ? parent.height : min(parent.height * 0.86, 680px);
+            attachment-busy: root.attachment-busy;
             is-desktop: root.is-desktop;
             mode: root.inspector-mode;
             dues-year: root.dues-year;
@@ -2731,20 +3409,27 @@ export component AppWindow inherits Window {
             category-options: root.category-options;
             member-options: root.member-options;
             form-error: root.form-error;
+            form-error-nonce: root.form-error-nonce;
 
-            close-requested() => { root.inspector-open = false; root.inspector-closed(); }
+            close-requested() => { insp-overlay.request-insp-close(); }
+            hold-started() => { root.haptic-feedback(0); }
             switch-mode(m) => { root.inspector-mode = m; }
             toggle-palette(i) => {
-                Theme.palette-index = i;
-                root.trigger-theme-wipe();
-                root.toggle-palette(i);
+                if (i != Theme.palette-index) {
+                    if (!root.rust-connected) {
+                        Theme.palette-index = i;
+                    }
+                    root.toggle-palette(i);
+                }
             }
             toggle-dark-mode() => {
-                Theme.dark-mode = !Theme.dark-mode;
-                root.sync-color-scheme(Theme.dark-mode);
-                root.trigger-theme-wipe();
+                if (!root.rust-connected) {
+                    Theme.dark-mode = !Theme.dark-mode;
+                    root.sync-color-scheme(Theme.dark-mode);
+                }
                 root.toggle-dark-mode();
             }
+            nominal-changed(v) => { root.composer-nominal-changed(v); }
             toggle-privacy-mode() => { root.toggle-privacy-mode(); }
             toggle-ambient() => { root.toggle-ambient(); }
             select-ambient-style(i) => {
@@ -2848,6 +3533,11 @@ export component AppWindow inherits Window {
                 root.inspector-submit-edit();
             }
         }
+
+        if insp-overlay.insp-closing : TouchArea {
+            width: 100%;
+            height: 100%;
+        }
     }
 
     // ── Dialog Overlays (lazy-mounted when open for zero idle overhead) ─────
@@ -2865,11 +3555,14 @@ export component AppWindow inherits Window {
         busy: root.login-busy;
         google-busy: root.login-google-busy;
         error-text: root.login-error;
+        error-nonce: root.login-error-nonce;
+        closing-external: root.closing-modal-id == 5;
         group-label: root.active-group-name;
         login-tab <=> root.login-tab;
         email <=> root.login-email;
         password <=> root.login-password;
         submit(e, p) => {
+            root.closing-modal-id = 0;
             root.trigger-preview-medallion(
                 0,
                 "Memverifikasi Akses…",
@@ -2887,6 +3580,7 @@ export component AppWindow inherits Window {
             root.login-google-cancelled();
         }
         dismissed() => {
+            root.closing-modal-id = 0;
             root.login-open = false;
             root.login-google-cancelled();
         }
@@ -2894,13 +3588,22 @@ export component AppWindow inherits Window {
 
     if root.group-picker-open : MobileGroupPickerDialog {
         open: true;
+        closing-external: root.closing-modal-id == 7;
         groups: root.groups;
-        group-selected(gid) => { root.group-selected(gid); }
-        dismissed() => { root.group-picker-open = false; root.modal-closed(); }
+        group-selected(gid) => {
+            root.closing-modal-id = 0;
+            root.group-selected(gid);
+        }
+        dismissed() => {
+            root.closing-modal-id = 0;
+            root.group-picker-open = false;
+            root.modal-closed();
+        }
     }
 
     if root.mobile-more-open : MobileMoreSheetDialog {
         open: true;
+        closing-external: root.closing-modal-id == 8;
         active-group-name: root.active-group-name;
         is-admin: root.is-admin;
         is-super-admin: root.is-super-admin;
@@ -2908,10 +3611,12 @@ export component AppWindow inherits Window {
         active-nav: root.active-nav;
         pending-queue-count: root.pending-queue-count;
         nav-selected(id) => {
+            root.closing-modal-id = 0;
             root.active-nav = id;
             root.nav-selected(id);
         }
         open-new-composer() => {
+            root.closing-modal-id = 0;
             if (root.ledger-ready) {
                 root.composer-is-edit = false;
                 root.composer-active-tab = 0;
@@ -2920,38 +3625,54 @@ export component AppWindow inherits Window {
             }
         }
         toggle-dark-mode() => {
-            Theme.dark-mode = !Theme.dark-mode;
-            root.sync-color-scheme(Theme.dark-mode);
-            root.trigger-theme-wipe();
+            if (!root.rust-connected) {
+                Theme.dark-mode = !Theme.dark-mode;
+                root.sync-color-scheme(Theme.dark-mode);
+            }
             root.toggle-dark-mode();
         }
-        open-group-picker() => { root.group-picker-open = true; }
-        dismissed() => { root.mobile-more-open = false; root.modal-closed(); }
+        open-group-picker() => {
+            root.closing-modal-id = 0;
+            root.group-picker-open = true;
+        }
+        dismissed() => {
+            root.closing-modal-id = 0;
+            root.mobile-more-open = false;
+            root.modal-closed();
+        }
     }
 
     if root.workspace-gate-open : WorkspaceGateDialog {
         open: true;
+        closing-external: root.closing-modal-id == 9;
         groups: root.groups;
         is-loading: root.is-loading;
         is-admin: root.is-admin;
         active-group-id: root.active-group-id;
         group-selected(gid) => {
+            root.closing-modal-id = 0;
             root.workspace-gate-open = false;
             root.group-selected(gid);
         }
         open-admin-login() => {
+            root.closing-modal-id = 0;
             root.workspace-gate-open = false;
             root.login-open = true;
             root.open-login-requested();
         }
         toggle-dark-mode() => {
-            Theme.dark-mode = !Theme.dark-mode;
-            root.sync-color-scheme(Theme.dark-mode);
-            root.trigger-theme-wipe();
+            if (!root.rust-connected) {
+                Theme.dark-mode = !Theme.dark-mode;
+                root.sync-color-scheme(Theme.dark-mode);
+            }
             root.toggle-dark-mode();
         }
         refresh-groups() => { root.refresh-requested(); }
-        dismissed() => { root.workspace-gate-open = false; root.modal-closed(); }
+        dismissed() => {
+            root.closing-modal-id = 0;
+            root.workspace-gate-open = false;
+            root.modal-closed();
+        }
     }
 
     if root.pin-open : GroupPinDialog {
@@ -2959,12 +3680,15 @@ export component AppWindow inherits Window {
         busy: root.pin-busy;
         group-name: root.pin-group-name;
         error-text: root.pin-error;
+        error-nonce: root.pin-error-nonce;
+        closing-external: root.closing-modal-id == 6;
         pin <=> root.pin-value;
         pin-edited(v) => {
             root.pin-error = "";
             root.pin-edited(v);
         }
         submit(p) => {
+            root.closing-modal-id = 0;
             root.trigger-preview-medallion(
                 0,
                 "Membuka Grup…",
@@ -2975,7 +3699,11 @@ export component AppWindow inherits Window {
             if (!root.rust-connected) { root.pin-open = false; }
             root.pin-submit(p);
         }
-        dismissed() => { root.pin-open = false; root.modal-closed(); }
+        dismissed() => {
+            root.closing-modal-id = 0;
+            root.pin-open = false;
+            root.modal-closed();
+        }
     }
 
     // ── Bottom-Center Floating Frosted Bulk Dock (Spring Slide-Up) ──────────
@@ -3083,6 +3811,7 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
         open: true;
+        closing-external: root.closing-modal-id == 4;
         is-edit: root.composer-is-edit;
         active-group-name: root.active-group-name;
         active-tab <=> root.composer-active-tab;
@@ -3096,6 +3825,7 @@ export component AppWindow inherits Window {
         form-selected-cat-id <=> root.form-selected-cat-id;
         form-selected-member-id <=> root.form-selected-member-id;
         form-error: root.form-error;
+        error-nonce: root.form-error-nonce;
         liquid-save-state: root.liquid-save-state;
         category-options: root.rust-connected ? root.composer-category-options : root.category-options;
         member-options: root.member-options;
@@ -3114,6 +3844,7 @@ export component AppWindow inherits Window {
         edit-delta-sign: root.composer-edit-delta-sign;
 
         dismissed() => {
+            root.closing-modal-id = 0;
             root.composer-modal-open = false;
             root.composer-modal-closed();
             root.modal-closed();
@@ -3147,7 +3878,9 @@ export component AppWindow inherits Window {
         clear-selected-members() => { root.composer-clear-members(); }
         member-search-changed(q) => { root.composer-member-search-changed(q); }
         flow-changed(inc) => { root.composer-flow-changed(inc); }
+        hold-started() => { root.haptic-feedback(0); }
         submit-iuran() => {
+            root.closing-modal-id = 0;
             root.trigger-preview-medallion(
                 0,
                 "Mencatat Iuran…",
@@ -3159,6 +3892,7 @@ export component AppWindow inherits Window {
             root.composer-submit-iuran();
         }
         submit-ops() => {
+            root.closing-modal-id = 0;
             root.trigger-preview-medallion(
                 root.form-is-income ? 0 : 1,
                 root.form-is-income ? "Mencatat Pemasukan…" : "Mencatat Pengeluaran…",
@@ -3170,6 +3904,7 @@ export component AppWindow inherits Window {
             root.composer-submit-ops();
         }
         submit-edit() => {
+            root.closing-modal-id = 0;
             root.trigger-preview-medallion(
                 root.form-is-income ? 0 : 1,
                 "Memperbarui Transaksi…",
@@ -3186,6 +3921,7 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
         open: true;
+        closing-external: root.closing-modal-id == 3;
         member-name: root.quickpay-member-name;
         member-initials: root.quickpay-member-initials;
         arrears-text: root.quickpay-arrears-text;
@@ -3198,18 +3934,25 @@ export component AppWindow inherits Window {
         tanggal <=> root.quickpay-tanggal;
         note <=> root.quickpay-note;
         error-text: root.quickpay-error;
+        error-nonce: root.quickpay-error-nonce;
         liquid-save-state: root.liquid-save-state;
         single-status: root.quickpay-single-status;
         single-hint: root.quickpay-single-hint;
         nominal-placeholder: root.quickpay-nominal-placeholder;
         presets: root.quickpay-presets;
 
-        dismissed() => { root.quickpay-open = false; root.modal-closed(); }
+        dismissed() => {
+            root.closing-modal-id = 0;
+            root.quickpay-open = false;
+            root.modal-closed();
+        }
         toggle-month(m) => { root.quickpay-toggle-month(m); }
         select-all-overdue() => { root.quickpay-select-all-overdue(); }
         select-single-next() => { root.quickpay-select-single-next(); }
         nominal-changed(v) => { root.quickpay-nominal-changed(v); }
+        hold-started() => { root.haptic-feedback(0); }
         submit() => {
+            root.closing-modal-id = 0;
             root.trigger-preview-medallion(
                 0,
                 "Mencatat Pembayaran…",
@@ -3322,21 +4065,31 @@ export component AppWindow inherits Window {
         width: 100%;
         height: 100%;
         open: true;
+        closing-external: root.closing-modal-id == 2;
+        attachment-busy: root.attachment-busy;
         filename: root.rec-attachment-name;
         preview-image: root.rec-attachment-image;
         download-requested() => { root.inspector-download-attachment(); }
-        dismissed() => { root.attachment-lightbox-open = false; root.modal-closed(); }
+        dismissed() => {
+            root.closing-modal-id = 0;
+            root.attachment-lightbox-open = false;
+            root.modal-closed();
+        }
     }
 
     // ── Tone-Aware Confirmation Dialog (Topmost Modal Layer) ────────────────
     if root.confirm-open : ConfirmDialog {
         open: true;
+        closing-external: root.closing-modal-id == 1;
         tone: root.confirm-tone;
         title: root.confirm-title;
         message: root.confirm-message;
         detail-text: root.confirm-detail;
         confirm-label: root.confirm-label;
+        hold-started() => { root.haptic-feedback(0); }
         confirmed() => {
+            root.closing-modal-id = 0;
+            if (root.confirm-tone == 2) { root.haptic-feedback(1); }
             if (!root.rust-connected) {
                 root.confirm-open = false;
                 root.trigger-preview-medallion(
@@ -3350,6 +4103,7 @@ export component AppWindow inherits Window {
             root.confirm-accepted();
         }
         dismissed() => {
+            root.closing-modal-id = 0;
             root.confirm-open = false;
             root.confirm-dismissed();
         }
@@ -3364,15 +4118,17 @@ export component AppWindow inherits Window {
         dismiss(id) => { root.dismiss-toast(id); }
         action-clicked(id) => { root.toast-action-clicked(id); }
         hover-changed(id, h) => { root.toast-hover-changed(id, h); }
+        stack-hover-changed(h) => { root.toast-stack-hover-changed(h); }
     }
 
-    // ── Theme Circular Wipe Ripple Overlay ──────────────────────────────────
+    // ── Theme Snapshot Wipe (Left-to-Right Curtain) ─────────────────────────
     ThemeWipeOverlay {
         width: 100%;
         height: 100%;
         active: root.theme-wipe-active;
         progress: root.theme-wipe-progress;
-        wipe-color: root.theme-wipe-color;
+        snapshot: root.theme-wipe-snapshot;
+        accent-color: root.theme-wipe-accent;
     }
 
     // ── Verified Medallion Stage Overlay ────────────────────────────────────
@@ -3397,5 +4153,139 @@ export component AppWindow inherits Window {
         status-text: root.splash-status-text;
         version-text: root.splash-version-text;
         skip-requested() => { root.splash-skip-requested(); }
+    }
+
+    // ── Floating Window Controls (Splash & Workspace Gate) ──────────────────
+    if root.is-desktop && !root.is-android && (root.workspace-gate-open || root.splash-visible) : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 40px;
+        background: transparent;
+
+        HorizontalLayout {
+            width: 100%;
+            height: 100%;
+            padding-right: 8px;
+            spacing: 0px;
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: transparent;
+
+                TouchArea {
+                    property <bool> drag-armed: false;
+                    property <length> down-x: 0px;
+                    property <length> down-y: 0px;
+                    width: 100%;
+                    height: 100%;
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            self.drag-armed = true;
+                            self.down-x = self.mouse-x;
+                            self.down-y = self.mouse-y;
+                        } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                            self.drag-armed = false;
+                        }
+                    }
+                    moved => {
+                        if (self.drag-armed && (Math.abs(self.mouse-x - self.down-x) >= 3px || Math.abs(self.mouse-y - self.down-y) >= 3px)) {
+                            self.drag-armed = false;
+                            root.window-drag();
+                        }
+                    }
+                    double-clicked => { root.window-toggle-maximize(); }
+                }
+            }
+
+            WindowControlsBar {
+                maximized: root.window-maximized;
+                minimize() => { root.window-minimize(); }
+                toggle-maximize() => { root.window-toggle-maximize(); }
+                close() => { root.window-close(); }
+            }
+        }
+    }
+
+    // ── Frameless Window Border & Resize Grips (Unmaximized Desktop) ────────
+    if root.is-desktop && !root.is-android && !root.window-maximized : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 100%;
+        height: 100%;
+        background: transparent;
+
+        // Non-blocking 1px outer frame border (4 hairlines)
+        Rectangle { x: 0px; y: 0px; width: 100%; height: 1px; background: Theme.border-strong.with-alpha(Theme.dark-mode ? 0.45 : 0.35); }
+        Rectangle { x: 0px; y: parent.height - 1px; width: 100%; height: 1px; background: Theme.border-strong.with-alpha(Theme.dark-mode ? 0.45 : 0.35); }
+        Rectangle { x: 0px; y: 0px; width: 1px; height: 100%; background: Theme.border-strong.with-alpha(Theme.dark-mode ? 0.45 : 0.35); }
+        Rectangle { x: parent.width - 1px; y: 0px; width: 1px; height: 100%; background: Theme.border-strong.with-alpha(Theme.dark-mode ? 0.45 : 0.35); }
+
+        // Edge grips: 0=N, 1=S, 2=W, 3=E (kept clear of top-right WindowControlsBar)
+        TouchArea {
+            x: 8px; y: 0px; width: max(0px, parent.width - 144px); height: 4px;
+            mouse-cursor: ns-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(0);
+                }
+            }
+        }
+        TouchArea {
+            x: 8px; y: parent.height - 5px; width: max(0px, parent.width - 16px); height: 5px;
+            mouse-cursor: ns-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(1);
+                }
+            }
+        }
+        TouchArea {
+            x: 0px; y: 8px; width: 5px; height: max(0px, parent.height - 16px);
+            mouse-cursor: ew-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(2);
+                }
+            }
+        }
+        TouchArea {
+            x: parent.width - 5px; y: 52px; width: 5px; height: max(0px, parent.height - 60px);
+            mouse-cursor: ew-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(3);
+                }
+            }
+        }
+
+        // Corner grips: 4=NW, 6=SW, 7=SE (NE omitted so close × top-right corner stays unobstructed)
+        TouchArea {
+            x: 0px; y: 0px; width: 8px; height: 8px;
+            mouse-cursor: nwse-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(4);
+                }
+            }
+        }
+        TouchArea {
+            x: 0px; y: parent.height - 8px; width: 8px; height: 8px;
+            mouse-cursor: nesw-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(6);
+                }
+            }
+        }
+        TouchArea {
+            x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
+            mouse-cursor: nwse-resize;
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.window-drag-resize(7);
+                }
+            }
+        }
     }
 }

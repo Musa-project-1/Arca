@@ -163,6 +163,8 @@ pub struct AppPreferences {
     pub ambient_style: i32,
     #[serde(default = "default_true")]
     pub show_splash_screen: bool,
+    #[serde(default = "default_true")]
+    pub haptics_enabled: bool,
     pub kasi_visible: bool,
     pub low_ram_mode: bool,
     pub last_group_id: String,
@@ -186,6 +188,7 @@ impl Default for AppPreferences {
             ambient_enabled: true,
             ambient_style: 0,
             show_splash_screen: true,
+            haptics_enabled: true,
             kasi_visible: true,
             low_ram_mode: false,
             last_group_id: String::new(),
@@ -448,6 +451,149 @@ fn open_android_url(url: &str) -> jni::errors::Result<()> {
             "(Landroid/content/Intent;)V",
             &[JValue::Object(&intent)],
         )?;
+        Ok(())
+    });
+    if result.is_err() && matches!(env.exception_check(), Ok(true)) {
+        #[cfg(debug_assertions)]
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    result
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HapticKind {
+    LightTick,
+    Success,
+    Error,
+}
+
+pub fn trigger_haptic(kind: HapticKind, enabled: bool) {
+    if !enabled {
+        return;
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = kind;
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = trigger_android_haptic(kind);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn trigger_android_haptic(kind: HapticKind) -> jni::errors::Result<()> {
+    use jni::objects::{JObject, JValue};
+
+    let context = ndk_context::android_context();
+    // android-activity 0.6 initializes ndk_context with the JVM and process-lifetime Application global ref.
+    let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast())? };
+    let mut env = vm.attach_current_thread()?;
+    let result = env.with_local_frame(24, |env| {
+        let app_context = unsafe { JObject::from_raw(context.context().cast()) };
+        let sdk_int = env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?;
+        let vibrator = if sdk_int >= 31 {
+            let svc_name = env.new_string("vibrator_manager")?;
+            let vm_obj = env
+                .call_method(
+                    &app_context,
+                    "getSystemService",
+                    "(Ljava/lang/String;)Ljava/lang/Object;",
+                    &[JValue::Object(&svc_name)],
+                )?
+                .l()?;
+            if vm_obj.is_null() {
+                return Ok(());
+            }
+            env.call_method(
+                &vm_obj,
+                "getDefaultVibrator",
+                "()Landroid/os/Vibrator;",
+                &[],
+            )?
+            .l()?
+        } else {
+            let svc_name = env.new_string("vibrator")?;
+            env.call_method(
+                &app_context,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[JValue::Object(&svc_name)],
+            )?
+            .l()?
+        };
+        if vibrator.is_null() {
+            return Ok(());
+        }
+        let has_vib = env.call_method(&vibrator, "hasVibrator", "()Z", &[])?.z()?;
+        if !has_vib {
+            return Ok(());
+        }
+        let has_amp = env
+            .call_method(&vibrator, "hasAmplitudeControl", "()Z", &[])?
+            .z()?;
+        let effect = match kind {
+            HapticKind::LightTick => env
+                .call_static_method(
+                    "android/os/VibrationEffect",
+                    "createOneShot",
+                    "(JI)Landroid/os/VibrationEffect;",
+                    &[JValue::Long(14), JValue::Int(if has_amp { 72 } else { -1 })],
+                )?
+                .l()?,
+            HapticKind::Success => env
+                .call_static_method(
+                    "android/os/VibrationEffect",
+                    "createOneShot",
+                    "(JI)Landroid/os/VibrationEffect;",
+                    &[
+                        JValue::Long(28),
+                        JValue::Int(if has_amp { 175 } else { -1 }),
+                    ],
+                )?
+                .l()?,
+            HapticKind::Error => {
+                let timings = env.new_long_array(4)?;
+                env.set_long_array_region(&timings, 0, &[0i64, 22, 48, 28])?;
+                if has_amp {
+                    let amps = env.new_int_array(4)?;
+                    env.set_int_array_region(&amps, 0, &[0i32, 180, 0, 200])?;
+                    let timings_obj: JObject = timings.into();
+                    let amps_obj: JObject = amps.into();
+                    env.call_static_method(
+                        "android/os/VibrationEffect",
+                        "createWaveform",
+                        "([J[II)Landroid/os/VibrationEffect;",
+                        &[
+                            JValue::Object(&timings_obj),
+                            JValue::Object(&amps_obj),
+                            JValue::Int(-1),
+                        ],
+                    )?
+                    .l()?
+                } else {
+                    let timings_obj: JObject = timings.into();
+                    env.call_static_method(
+                        "android/os/VibrationEffect",
+                        "createWaveform",
+                        "([JI)Landroid/os/VibrationEffect;",
+                        &[JValue::Object(&timings_obj), JValue::Int(-1)],
+                    )?
+                    .l()?
+                }
+            }
+        };
+        if !effect.is_null() {
+            env.call_method(
+                &vibrator,
+                "vibrate",
+                "(Landroid/os/VibrationEffect;)V",
+                &[JValue::Object(&effect)],
+            )?;
+        }
         Ok(())
     });
     if result.is_err() && matches!(env.exception_check(), Ok(true)) {
@@ -833,6 +979,7 @@ mod tests {
             ambient_enabled: false,
             ambient_style: 99,
             show_splash_screen: false,
+            haptics_enabled: false,
             kasi_visible: false,
             low_ram_mode: true,
             last_group_id: "rt_04".to_owned(),
@@ -852,6 +999,7 @@ mod tests {
         assert!(!loaded.ambient_enabled);
         assert_eq!(loaded.ambient_style, 4);
         assert!(!loaded.show_splash_screen);
+        assert!(!loaded.haptics_enabled);
         assert!(!loaded.kasi_visible);
         assert!(loaded.low_ram_mode);
         assert_eq!(loaded.last_group_id, "rt_04");
@@ -876,6 +1024,7 @@ mod tests {
         assert_eq!(loaded.theme_mode, 1);
         assert_eq!(loaded.ambient_style, 0);
         assert!(loaded.show_splash_screen);
+        assert!(loaded.haptics_enabled);
         assert_eq!(loaded.window_width, DEFAULT_WINDOW_WIDTH);
         assert_eq!(loaded.window_height, DEFAULT_WINDOW_HEIGHT);
         assert!(!loaded.window_maximized);
@@ -985,5 +1134,26 @@ mod tests {
         let wrapped = inject_print_csp(fragment);
         assert!(wrapped.contains("Content-Security-Policy"));
         assert!(wrapped.contains("<p>Halo</p>"));
+    }
+
+    #[test]
+    fn haptics_pref_default_roundtrip_and_noop_on_non_android() {
+        let dir = tempfile::tempdir().unwrap();
+        let legacy_path = dir.path().join("legacy_no_haptics.json");
+        fs::write(&legacy_path, r#"{"paletteIndex":0}"#).unwrap();
+        let legacy = AppPreferences::load_from(&legacy_path);
+        assert!(legacy.haptics_enabled);
+
+        let saved_path = dir.path().join("prefs_haptics_off.json");
+        let mut prefs = AppPreferences::default();
+        prefs.haptics_enabled = false;
+        prefs.save_to(&saved_path).unwrap();
+        let reloaded = AppPreferences::load_from(&saved_path);
+        assert!(!reloaded.haptics_enabled);
+
+        for kind in [HapticKind::LightTick, HapticKind::Success, HapticKind::Error] {
+            trigger_haptic(kind, false);
+            trigger_haptic(kind, true);
+        }
     }
 }

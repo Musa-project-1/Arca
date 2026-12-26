@@ -41,9 +41,21 @@ pub fn format_rp_mode(amount: i64, compact: bool) -> String {
     }
 }
 
+pub fn format_rp_signed_mode(amount: i64, is_outflow: bool, compact: bool) -> String {
+    if is_outflow {
+        format_rp_mode(-amount.abs(), compact)
+    } else {
+        format_rp_mode(amount.abs(), compact)
+    }
+}
+
 pub fn format_rp_i128(amount: i128) -> String {
+    format_rp_i128_mode(amount, false)
+}
+
+pub fn format_rp_i128_mode(amount: i128, compact: bool) -> String {
     let clamped = amount.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
-    format_rupiah(clamped)
+    format_rp_mode(clamped, compact)
 }
 
 pub fn compute_totals(state: &LedgerState) -> (i64, i64, i64) {
@@ -246,6 +258,18 @@ pub fn build_dues_view(
     selection: &BulkSelection,
     now_utc: DateTime<Utc>,
 ) -> DuesViewPayload {
+    build_dues_view_with_compact(state, year, search, filter_mode, selection, now_utc, false)
+}
+
+pub fn build_dues_view_with_compact(
+    state: &LedgerState,
+    year: i32,
+    search: &str,
+    filter_mode: i32, // 0 = Semua, 1 = Menunggak, 2 = Lunas
+    selection: &BulkSelection,
+    now_utc: DateTime<Utc>,
+    compact: bool,
+) -> DuesViewPayload {
     let ledger = DuesLedger::compute(state, now_utc, Some(year), state.effective_monthly_fee())
         .expect("effective monthly fee valid");
     let query = search.trim().to_lowercase();
@@ -304,13 +328,13 @@ pub fn build_dues_view(
             member_name: m.member_name.clone(),
             nomor_wa: m.nomor_wa.clone(),
             arrears_text: if m.arrears > 0 {
-                format_rupiah(m.arrears)
+                format_rp_mode(m.arrears, compact)
             } else {
                 "Lunas".to_owned()
             },
             arrears_raw: m.arrears,
-            paid_total_text: format_rupiah(m.paid_total),
-            expected_total_text: format_rupiah(m.expected_total),
+            paid_total_text: format_rp_mode(m.paid_total, compact),
+            expected_total_text: format_rp_mode(m.expected_total, compact),
             unpaid_months: m.unpaid_months as i32,
             partial_months: m.partial_months as i32,
             cells,
@@ -339,7 +363,7 @@ pub fn build_dues_view(
         paid_up_count,
         collected_pct: ledger.collection_progress().1.clamp(0, 100) as i32,
         unpaid_member_count: ledger.unpaid_count as i32,
-        total_arrears_text: format_rupiah(ledger.arrears),
+        total_arrears_text: format_rp_mode(ledger.arrears, compact),
         skipped_note,
         rows,
     }
@@ -363,6 +387,15 @@ pub fn build_priority_members(
     state: &LedgerState,
     year: i32,
     now_utc: DateTime<Utc>,
+) -> Vec<PriorityMemberData> {
+    build_priority_members_with_compact(state, year, now_utc, false)
+}
+
+pub fn build_priority_members_with_compact(
+    state: &LedgerState,
+    year: i32,
+    now_utc: DateTime<Utc>,
+    compact: bool,
 ) -> Vec<PriorityMemberData> {
     let Ok(ledger) = DuesLedger::compute(state, now_utc, Some(year), state.effective_monthly_fee()) else {
         return Vec::new();
@@ -390,7 +423,7 @@ pub fn build_priority_members(
                 member_name: m.member_name.clone(),
                 unpaid_months: due_count,
                 arrears_raw: m.arrears,
-                arrears_text: format_rupiah(m.arrears),
+                arrears_text: format_rp_mode(m.arrears, compact),
                 next_month_index: next_month_idx as i32,
                 next_month_short: NAMA_BULAN_SINGKAT[next_month_idx.min(11)].to_owned(),
                 year,
@@ -606,9 +639,11 @@ fn build_composer_members_with_fee(
     items
 }
 
-/// Parse a `YYYY-MM-DD` WIB calendar date into a canonical WIB noon RFC3339 string
-/// (`+07:00`) so explicit dates remain stable across time zones. Returns `None` if empty or invalid.
-pub fn parse_wib_date_to_iso(date_ymd: &str, _now_utc: DateTime<Utc>) -> Option<String> {
+/// Parse a `YYYY-MM-DD` WIB calendar date into an RFC3339 string (`+07:00`).
+/// Uses the current WIB wall-clock time when `date_ymd` is today in WIB, and
+/// pins backdated/other calendar dates to WIB noon (`12:00:00+07:00`) so they
+/// remain stable across time zones. Returns `None` if empty or invalid.
+pub fn parse_wib_date_to_iso(date_ymd: &str, now_utc: DateTime<Utc>) -> Option<String> {
     let trimmed = date_ymd.trim();
     if trimmed.is_empty() {
         return None;
@@ -621,6 +656,11 @@ pub fn parse_wib_date_to_iso(date_ymd: &str, _now_utc: DateTime<Utc>) -> Option<
     // Reject non-canonical strings like "2026-3-5" that lack zero-padded YYYY-MM-DD.
     if trimmed.len() != 10 {
         return None;
+    }
+    let wib = FixedOffset::east_opt(7 * 3600)?;
+    let now_wib = now_utc.with_timezone(&wib);
+    if parsed == now_wib.date_naive() {
+        return Some(now_wib.format("%Y-%m-%dT%H:%M:%S+07:00").to_string());
     }
     Some(format!(
         "{:04}-{:02}-{:02}T12:00:00+07:00",
@@ -669,6 +709,15 @@ pub fn build_member_transactions(
     member_id: &str,
     limit: usize,
 ) -> Vec<MemberTrxData> {
+    build_member_transactions_with_compact(state, member_id, limit, false)
+}
+
+pub fn build_member_transactions_with_compact(
+    state: &LedgerState,
+    member_id: &str,
+    limit: usize,
+    compact: bool,
+) -> Vec<MemberTrxData> {
     let kat_map: HashMap<&str, &str> = state
         .kategori
         .iter()
@@ -712,9 +761,9 @@ pub fn build_member_transactions(
                 date_text,
                 label,
                 amount_text: if is_income {
-                    format!("+{}", format_rupiah(t.nominal))
+                    format!("+{}", format_rp_mode(t.nominal, compact))
                 } else {
-                    format_rp_signed(t.nominal, true)
+                    format_rp_signed_mode(t.nominal, true, compact)
                 },
                 is_income,
             }
@@ -742,6 +791,17 @@ pub fn filter_history(
     flow_filter: i32, // 0 = Semua, 1 = Masuk, 2 = Keluar
     category_id: &str,
     month_filter: &str, // "" = Semua Bulan, "YYYY-MM" = specific WIB month
+) -> (Vec<Transaksi>, Vec<HistoryRowData>) {
+    filter_history_with_compact(state, search, flow_filter, category_id, month_filter, false)
+}
+
+pub fn filter_history_with_compact(
+    state: &LedgerState,
+    search: &str,
+    flow_filter: i32, // 0 = Semua, 1 = Masuk, 2 = Keluar
+    category_id: &str,
+    month_filter: &str, // "" = Semua Bulan, "YYYY-MM" = specific WIB month
+    compact: bool,
 ) -> (Vec<Transaksi>, Vec<HistoryRowData>) {
     let kat_map: HashMap<&str, &str> = state
         .kategori
@@ -850,9 +910,9 @@ pub fn filter_history(
             },
             period_text,
             amount_text: if is_income {
-                format!("+{}", format_rupiah(t.nominal))
+                format!("+{}", format_rp_mode(t.nominal, compact))
             } else {
-                format_rp_signed(t.nominal, true)
+                format_rp_signed_mode(t.nominal, true, compact)
             },
             is_income,
             is_pending: is_unsynced_temp_id(&t.id_transaksi),
@@ -899,6 +959,15 @@ pub fn build_stats_view(
     year: i32,
     now_utc: DateTime<Utc>,
 ) -> StatsViewPayload {
+    build_stats_view_with_compact(state, year, now_utc, false)
+}
+
+pub fn build_stats_view_with_compact(
+    state: &LedgerState,
+    year: i32,
+    now_utc: DateTime<Utc>,
+    compact: bool,
+) -> StatsViewPayload {
     let summary = StatsSummary::compute(state, year, now_utc);
     let ceil = summary.max_bar_ceiling.max(1) as f32;
     let run_span = (summary.max_running - summary.min_running).max(1) as f32;
@@ -918,9 +987,9 @@ pub fn build_stats_view(
                 outflow_ratio: (m.outflow as f32 / ceil).clamp(0.0, 1.0),
                 running_ratio: ((m.running_balance - summary.min_running) as f32 / run_span)
                     .clamp(0.0, 1.0),
-                inflow_text: format_rupiah(m.inflow),
-                outflow_text: format_rp_signed(m.outflow, true),
-                running_text: format_rupiah(m.running_balance),
+                inflow_text: format_rp_mode(m.inflow, compact),
+                outflow_text: format_rp_signed_mode(m.outflow, true, compact),
+                running_text: format_rp_mode(m.running_balance, compact),
             }
         })
         .collect();
@@ -932,9 +1001,9 @@ pub fn build_stats_view(
         .map(|b| StatsBreakdownData {
             label: b.label.clone(),
             amount_text: if b.is_compliance {
-                format_rupiah(b.amount)
+                format_rp_mode(b.amount, compact)
             } else {
-                format_rp_signed(b.amount, true)
+                format_rp_signed_mode(b.amount, true, compact)
             },
             percent: b.percent.clamp(0, 100) as i32,
             is_compliance: b.is_compliance,
@@ -944,9 +1013,9 @@ pub fn build_stats_view(
     StatsViewPayload {
         year,
         compliance_pct: summary.compliance_pct.clamp(0, 100) as i32,
-        total_in_text: format_rupiah(total_in),
-        total_out_text: format_rp_signed(total_out, true),
-        ending_balance_text: format_rupiah(ending_balance),
+        total_in_text: format_rp_mode(total_in, compact),
+        total_out_text: format_rp_signed_mode(total_out, true, compact),
+        ending_balance_text: format_rp_mode(ending_balance, compact),
         bars,
         breakdown,
     }
@@ -990,17 +1059,25 @@ pub fn ledger_to_report_value(state: &LedgerState) -> serde_json::Value {
 }
 
 pub fn build_cash_report_view(state: &LedgerState, month_key: &str) -> CashReportViewPayload {
+    build_cash_report_view_with_compact(state, month_key, false)
+}
+
+pub fn build_cash_report_view_with_compact(
+    state: &LedgerState,
+    month_key: &str,
+    compact: bool,
+) -> CashReportViewPayload {
     let val = ledger_to_report_value(state);
     let label = format_month_key_label(month_key);
     let Ok(report) = build_monthly_cash_report(&val, month_key) else {
         return CashReportViewPayload {
             month_key: month_key.to_owned(),
             month_label: label,
-            opening_text: format_rupiah(0),
-            income_text: format_rupiah(0),
-            expense_text: format_rp_signed(0, true),
-            net_change_text: format_rupiah(0),
-            closing_text: format_rupiah(0),
+            opening_text: format_rp_mode(0, compact),
+            income_text: format_rp_mode(0, compact),
+            expense_text: format_rp_signed_mode(0, true, compact),
+            net_change_text: format_rp_mode(0, compact),
+            closing_text: format_rp_mode(0, compact),
             has_errors: true,
             invalid_count: 0,
             error_summary: "Periode laporan tidak valid.".to_owned(),
@@ -1025,16 +1102,16 @@ pub fn build_cash_report_view(state: &LedgerState, month_key: &str) -> CashRepor
             },
             keterangan: d.keterangan.to_owned(),
             inflow_text: if d.flow == "Masuk" {
-                format_rupiah(d.nominal)
+                format_rp_mode(d.nominal, compact)
             } else {
                 "—".to_owned()
             },
             outflow_text: if d.flow == "Keluar" {
-                format_rp_signed(d.nominal, true)
+                format_rp_signed_mode(d.nominal, true, compact)
             } else {
                 "—".to_owned()
             },
-            balance_text: format_rp_i128(d.balance),
+            balance_text: format_rp_i128_mode(d.balance, compact),
         })
         .collect();
 
@@ -1050,14 +1127,15 @@ pub fn build_cash_report_view(state: &LedgerState, month_key: &str) -> CashRepor
     CashReportViewPayload {
         month_key: report.month,
         month_label: label,
-        opening_text: format_rp_i128(report.opening_balance),
-        income_text: format_rp_i128(report.income),
-        expense_text: format_rp_signed(
+        opening_text: format_rp_i128_mode(report.opening_balance, compact),
+        income_text: format_rp_i128_mode(report.income, compact),
+        expense_text: format_rp_signed_mode(
             report.expense.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
             true,
+            compact,
         ),
-        net_change_text: format_rp_i128(report.net_change),
-        closing_text: format_rp_i128(report.closing_balance),
+        net_change_text: format_rp_i128_mode(report.net_change, compact),
+        closing_text: format_rp_i128_mode(report.closing_balance, compact),
         has_errors: report.has_errors,
         invalid_count: report.invalid_transactions.len() as i32,
         error_summary,
@@ -1093,6 +1171,16 @@ pub fn member_summary_payload(
     year: i32,
     now_utc: DateTime<Utc>,
 ) -> Option<(String, String, String, String, String, i32)> {
+    member_summary_payload_with_compact(state, member_id, year, now_utc, false)
+}
+
+pub fn member_summary_payload_with_compact(
+    state: &LedgerState,
+    member_id: &str,
+    year: i32,
+    now_utc: DateTime<Utc>,
+    compact: bool,
+) -> Option<(String, String, String, String, String, i32)> {
     let member: &Anggota = state.anggota.iter().find(|a| a.id_anggota == member_id)?;
     let ledger = DuesLedger::compute(state, now_utc, Some(year), state.effective_monthly_fee()).ok()?;
     let summary = ledger.members.iter().find(|m| m.member_id == member_id);
@@ -1103,10 +1191,10 @@ pub fn member_summary_payload(
     Some((
         member.nama_anggota.clone(),
         member.nomor_wa.clone(),
-        format_rupiah(lifetime),
-        format_rupiah(paid_year),
+        format_rp_mode(lifetime, compact),
+        format_rp_mode(paid_year, compact),
         if arrears > 0 {
-            format_rupiah(arrears)
+            format_rp_mode(arrears, compact)
         } else {
             "Lunas".to_owned()
         },
@@ -2238,10 +2326,14 @@ mod tests {
 
     #[test]
     fn parse_wib_date_to_iso_converts_valid_wib_date_and_rejects_invalid() {
-        // Explicit YYYY-MM-DD dates are pinned to WIB noon (+07:00) regardless of current time.
+        // Today in WIB uses real WIB wall-clock time; past/other dates stay pinned to WIB noon (+07:00).
         let now = DateTime::parse_from_rfc3339("2026-12-21T02:30:15Z")
             .unwrap()
             .to_utc();
+        assert_eq!(
+            parse_wib_date_to_iso("2026-12-21", now).as_deref(),
+            Some("2026-12-21T09:30:15+07:00")
+        );
         assert_eq!(
             parse_wib_date_to_iso("2026-12-10", now).as_deref(),
             Some("2026-12-10T12:00:00+07:00")
@@ -2849,5 +2941,119 @@ mod tests {
                 dt_report_core.as_secs_f64() * 1000.0,
             );
         }
+    }
+
+    #[test]
+    fn compact_mode_formats_dues_history_stats_and_report_views() {
+        let now = DateTime::parse_from_rfc3339("2026-06-15T05:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let state = LedgerState {
+            monthly_fee: 1_500_000,
+            kas_start: "01-2026".into(),
+            anggota: vec![Anggota {
+                id_anggota: "A1".into(),
+                nama_anggota: "Budi Santoso".into(),
+                status_aktif: "Aktif".into(),
+                tanggal_gabung: "2026-01-01".into(),
+                ..Default::default()
+            }],
+            kategori: vec![
+                Kategori {
+                    group_id: String::new(),
+                    id_kategori: "K-IN".into(),
+                    nama_kategori: "Iuran".into(),
+                    tipe: "Masuk".into(),
+                },
+                Kategori {
+                    group_id: String::new(),
+                    id_kategori: "K-OUT".into(),
+                    nama_kategori: "Operasional".into(),
+                    tipe: "Keluar".into(),
+                },
+            ],
+            transaksi: vec![
+                Transaksi {
+                    id_transaksi: "T1".into(),
+                    timestamp: "2026-01-10T05:00:00Z".into(),
+                    tipe_arus: "Masuk".into(),
+                    id_kategori: "K-IN".into(),
+                    id_anggota: "A1".into(),
+                    nominal: 2_500_000,
+                    bulan_iuran: "Januari".into(),
+                    tahun_iuran: "2026".into(),
+                    keterangan: "Iuran besar".into(),
+                    ..Default::default()
+                },
+                Transaksi {
+                    id_transaksi: "T2".into(),
+                    timestamp: "2026-01-12T05:00:00Z".into(),
+                    tipe_arus: "Keluar".into(),
+                    id_kategori: "K-OUT".into(),
+                    nominal: 1_200_000,
+                    keterangan: "Biaya operasional".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let sel = BulkSelection::default();
+        let has_compact_unit = |s: &str| {
+            let l = s.to_lowercase();
+            l.contains("jt") || l.ends_with(" m") || l.contains(" m ")
+        };
+
+        let dues_full = build_dues_view_with_compact(&state, 2026, "", 0, &sel, now, false);
+        let dues_cmp = build_dues_view_with_compact(&state, 2026, "", 0, &sel, now, true);
+        assert_eq!(dues_full.total_arrears_text, format_rupiah(dues_full.rows[0].arrears_raw));
+        assert!(has_compact_unit(&dues_cmp.total_arrears_text));
+        assert!(has_compact_unit(&dues_cmp.rows[0].arrears_text));
+        assert!(has_compact_unit(&dues_cmp.rows[0].paid_total_text));
+        assert!(has_compact_unit(&dues_cmp.rows[0].expected_total_text));
+
+        let prio_full = build_priority_members_with_compact(&state, 2026, now, false);
+        let prio_cmp = build_priority_members_with_compact(&state, 2026, now, true);
+        assert!(!prio_full[0].arrears_text.to_lowercase().contains("jt"));
+        assert!(has_compact_unit(&prio_cmp[0].arrears_text));
+
+        let (_, hist_full) = filter_history_with_compact(&state, "", 0, "", "", false);
+        let (_, hist_cmp) = filter_history_with_compact(&state, "", 0, "", "", true);
+        assert_eq!(hist_full[0].amount_text, "\u{2212}Rp 1.200.000");
+        assert_eq!(hist_full[1].amount_text, "+Rp 2.500.000");
+        assert!(hist_cmp[0].amount_text.starts_with("\u{2212}Rp ") && has_compact_unit(&hist_cmp[0].amount_text));
+        assert!(hist_cmp[1].amount_text.starts_with("+Rp ") && has_compact_unit(&hist_cmp[1].amount_text));
+
+        let stats_full = build_stats_view_with_compact(&state, 2026, now, false);
+        let stats_cmp = build_stats_view_with_compact(&state, 2026, now, true);
+        assert_eq!(stats_full.total_in_text, "Rp 2.500.000");
+        assert_eq!(stats_full.total_out_text, "\u{2212}Rp 1.200.000");
+        assert_eq!(stats_full.ending_balance_text, "Rp 1.300.000");
+        assert!(has_compact_unit(&stats_cmp.total_in_text));
+        assert!(has_compact_unit(&stats_cmp.total_out_text));
+        assert!(has_compact_unit(&stats_cmp.ending_balance_text));
+        assert!(has_compact_unit(&stats_cmp.bars[0].inflow_text));
+        assert!(has_compact_unit(&stats_cmp.bars[0].outflow_text));
+        assert!(has_compact_unit(&stats_cmp.bars[0].running_text));
+
+        let rep_full = build_cash_report_view_with_compact(&state, "2026-01", false);
+        let rep_cmp = build_cash_report_view_with_compact(&state, "2026-01", true);
+        assert_eq!(rep_full.income_text, "Rp 2.500.000");
+        assert_eq!(rep_full.expense_text, "\u{2212}Rp 1.200.000");
+        assert_eq!(rep_full.closing_text, "Rp 1.300.000");
+        assert!(has_compact_unit(&rep_cmp.income_text));
+        assert!(has_compact_unit(&rep_cmp.expense_text));
+        assert!(has_compact_unit(&rep_cmp.closing_text));
+        assert!(has_compact_unit(&rep_cmp.rows[0].inflow_text));
+        assert!(has_compact_unit(&rep_cmp.rows[1].outflow_text));
+        assert!(has_compact_unit(&rep_cmp.rows[1].balance_text));
+
+        let mem_sum_cmp = member_summary_payload_with_compact(&state, "A1", 2026, now, true).unwrap();
+        assert!(has_compact_unit(&mem_sum_cmp.2));
+        assert!(has_compact_unit(&mem_sum_cmp.3));
+        assert!(has_compact_unit(&mem_sum_cmp.4));
+
+        let mem_tx_cmp = build_member_transactions_with_compact(&state, "A1", 8, true);
+        assert!(mem_tx_cmp[0].amount_text.starts_with("+Rp ") && has_compact_unit(&mem_tx_cmp[0].amount_text));
     }
 }

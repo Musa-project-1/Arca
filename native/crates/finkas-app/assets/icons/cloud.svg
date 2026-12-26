@@ -1,0 +1,12 @@
+<svg viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" data-icon-style="duotone" xmlns="http://www.w3.org/2000/svg">
+  <title>cloud</title>
+  <!-- Includes Lucide geometry (ISC). See LUCIDE-LICENSE.txt for attribution and Feather MIT terms. -->
+  <g opacity=".24">
+    <path d="M12 13v8" stroke="#000000" stroke-width="3.1" />
+    <path d="M5 16.75A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742" stroke="#000000" stroke-width="3.1" />
+    <path d="m9 16 3-3 3 3" stroke="#000000" stroke-width="3.1" />
+  </g>
+  <path d="M12 13v8" stroke="#000000" />
+  <path d="M5 16.75A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742" stroke="#000000" />
+  <path d="m9 16 3-3 3 3" stroke="#000000" />
+</svg>

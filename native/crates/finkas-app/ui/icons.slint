@@ -1,8 +1,7 @@
-import "../assets/fonts/Phosphor.ttf";
 import { Theme } from "tokens.slint";
 
-// Crisp studio-grade Phosphor Icons (MIT, identical glyph set to Finkas Web).
-// Rendered via embedded Phosphor.ttf with DirectWrite / Skia hinting.
+// Crisp modern Lucide Duotone icons curated & composed with Icon Forge (ISC & MIT).
+// Rendered as embedded SVGs and tinted dynamically via `colorize` across all palettes.
 export component Icon inherits Rectangle {
     in property <string> name: "table";
     in property <length> size: 18px;
@@ -13,74 +12,83 @@ export component Icon inherits Rectangle {
     width: size;
     height: size;
 
-    pure function icon-glyph(n: string) -> string {
-        if (n == "table") { return "\u{e476}"; }           // ph-table
-        if (n == "history") { return "\u{e1a0}"; }         // ph-clock-counter-clockwise
-        if (n == "chart") { return "\u{e156}"; }           // ph-chart-line-up
-        if (n == "report") { return "\u{e23a}"; }          // ph-file-text
-        if (n == "users") { return "\u{e4d6}"; }           // ph-users
-        if (n == "cloud") { return "\u{e1ae}"; }           // ph-cloud-arrow-up
-        if (n == "shield") { return "\u{e40c}"; }          // ph-shield-check
-        if (n == "settings") { return "\u{e434}"; }        // ph-sliders-horizontal
-        if (n == "plus") { return "\u{e3d4}"; }            // ph-plus
-        if (n == "search") { return "\u{e30c}"; }          // ph-magnifying-glass
-        if (n == "sync") { return "\u{e094}"; }            // ph-arrows-clockwise
-        if (n == "eye") { return "\u{e220}"; }             // ph-eye
-        if (n == "eye-off") { return "\u{e224}"; }         // ph-eye-slash
-        if (n == "sun") { return "\u{e472}"; }             // ph-sun
-        if (n == "moon") { return "\u{e330}"; }            // ph-moon
-        if (n == "lock") { return "\u{e2fa}"; }            // ph-lock
-        if (n == "unlock") { return "\u{e306}"; }          // ph-lock-open
-        if (n == "check") { return "\u{e182}"; }           // ph-check
-        if (n == "circle") { return "\u{e18a}"; }
-        if (n == "circle-half") { return "\u{e18c}"; }
-        if (n == "check-circle") { return "\u{e184}"; }    // ph-check-circle
-        if (n == "close") { return "\u{e4f6}"; }           // ph-x
-        if (n == "copy") { return "\u{e1ca}"; }            // ph-copy
-        if (n == "print") { return "\u{e3dc}"; }           // ph-printer
-        if (n == "trash") { return "\u{e4a6}"; }           // ph-trash
-        if (n == "edit") { return "\u{e3b4}"; }            // ph-pencil-simple
-        if (n == "whatsapp") { return "\u{e5d0}"; }        // ph-whatsapp-logo
-        if (n == "folder") { return "\u{e24a}"; }          // ph-folder
-        if (n == "download") { return "\u{e20c}"; }        // ph-download-simple
-        if (n == "upload") { return "\u{e4c0}"; }          // ph-upload-simple
-        if (n == "paperclip") { return "\u{e39a}"; }       // ph-paperclip
-        if (n == "sparkle") { return "\u{e6a2}"; }         // ph-sparkle
-        if (n == "chevron-left") { return "\u{e138}"; }    // ph-caret-left
-        if (n == "chevron-right") { return "\u{e13a}"; }   // ph-caret-right
-        if (n == "chevron-down") { return "\u{e136}"; }    // ph-caret-down
-        if (n == "chevron-up") { return "\u{e13c}"; }      // ph-caret-up
-        if (n == "crown") { return "\u{e614}"; }           // ph-crown
-        if (n == "send") { return "\u{e398}"; }            // ph-paper-plane-tilt
-        if (n == "sidebar") { return "\u{ec24}"; }         // ph-sidebar-simple
-        if (n == "warning") { return "\u{e4e0}"; }         // ph-warning
-        if (n == "bell") { return "\u{e0ce}"; }            // ph-bell
-        if (n == "sign-in") { return "\u{e428}"; }         // ph-sign-in
-        if (n == "sign-out") { return "\u{e42a}"; }        // ph-sign-out
-        if (n == "heart") { return "\u{e2a8}"; }           // ph-heart
-        if (n == "coin") { return "\u{e60e}"; }            // ph-coin
-        if (n == "wallet") { return "\u{e68a}"; }          // ph-wallet
-        if (n == "fish") { return "\u{e72a}"; }            // ph-fish-simple
-        if (n == "seal") { return "\u{e606}"; }            // ph-seal-check
-        if (n == "menu") { return "\u{e2f0}"; }            // ph-list
-        if (n == "list") { return "\u{e2f0}"; }            // ph-list
-        if (n == "calendar") { return "\u{e10a}"; }        // ph-calendar-blank
-        if (n == "arrow-right") { return "\u{e06c}"; }     // ph-arrow-right
-        if (n == "arrow-down-left") { return "\u{e040}"; } // ph-arrow-down-left
-        if (n == "arrow-up-right") { return "\u{e092}"; }  // ph-arrow-up-right
-        if (n == "funnel") { return "\u{e266}"; }          // ph-funnel
-        if (n == "dots") { return "\u{e1fe}"; }            // ph-dots-three
-        return "\u{e476}";
+    pure function icon-source(n: string, filled: bool) -> image {
+        if (n == "table") { return @image-url("../assets/icons/table.svg"); }
+        if (n == "history") { return @image-url("../assets/icons/history.svg"); }
+        if (n == "chart") { return @image-url("../assets/icons/chart.svg"); }
+        if (n == "report") { return @image-url("../assets/icons/report.svg"); }
+        if (n == "users") { return @image-url("../assets/icons/users.svg"); }
+        if (n == "cloud") { return @image-url("../assets/icons/cloud.svg"); }
+        if (n == "shield") { return @image-url("../assets/icons/shield.svg"); }
+        if (n == "settings") { return @image-url("../assets/icons/settings.svg"); }
+        if (n == "plus") { return @image-url("../assets/icons/plus.svg"); }
+        if (n == "search") { return @image-url("../assets/icons/search.svg"); }
+        if (n == "sync") { return @image-url("../assets/icons/sync.svg"); }
+        if (n == "eye") { return @image-url("../assets/icons/eye.svg"); }
+        if (n == "eye-off") { return @image-url("../assets/icons/eye-off.svg"); }
+        if (n == "sun") { return @image-url("../assets/icons/sun.svg"); }
+        if (n == "moon") { return @image-url("../assets/icons/moon.svg"); }
+        if (n == "lock") { return @image-url("../assets/icons/lock.svg"); }
+        if (n == "unlock") { return @image-url("../assets/icons/unlock.svg"); }
+        if (n == "check") { return @image-url("../assets/icons/check.svg"); }
+        if (n == "circle") { return @image-url("../assets/icons/circle.svg"); }
+        if (n == "circle-half") { return @image-url("../assets/icons/circle-half.svg"); }
+        if (n == "check-circle") { return @image-url("../assets/icons/check-circle.svg"); }
+        if (n == "close") { return @image-url("../assets/icons/close.svg"); }
+        if (n == "copy") { return @image-url("../assets/icons/copy.svg"); }
+        if (n == "print") { return @image-url("../assets/icons/print.svg"); }
+        if (n == "trash") { return @image-url("../assets/icons/trash.svg"); }
+        if (n == "edit") { return @image-url("../assets/icons/edit.svg"); }
+        if (n == "whatsapp") { return @image-url("../assets/icons/whatsapp.svg"); }
+        if (n == "folder") { return @image-url("../assets/icons/folder.svg"); }
+        if (n == "download") { return @image-url("../assets/icons/download.svg"); }
+        if (n == "upload") { return @image-url("../assets/icons/upload.svg"); }
+        if (n == "paperclip") { return @image-url("../assets/icons/paperclip.svg"); }
+        if (n == "sparkle") { return @image-url("../assets/icons/sparkle.svg"); }
+        if (n == "chevron-left") { return @image-url("../assets/icons/chevron-left.svg"); }
+        if (n == "chevron-right") { return @image-url("../assets/icons/chevron-right.svg"); }
+        if (n == "chevron-down") { return @image-url("../assets/icons/chevron-down.svg"); }
+        if (n == "chevron-up") { return @image-url("../assets/icons/chevron-up.svg"); }
+        if (n == "crown") { return @image-url("../assets/icons/crown.svg"); }
+        if (n == "send") { return @image-url("../assets/icons/send.svg"); }
+        if (n == "sidebar") { return @image-url("../assets/icons/sidebar.svg"); }
+        if (n == "warning") { return @image-url("../assets/icons/warning.svg"); }
+        if (n == "bell") { return @image-url("../assets/icons/bell.svg"); }
+        if (n == "sign-in") { return @image-url("../assets/icons/sign-in.svg"); }
+        if (n == "sign-out") { return @image-url("../assets/icons/sign-out.svg"); }
+        if (n == "heart") {
+            return filled
+                ? @image-url("../assets/icons/heart-solid.svg")
+                : @image-url("../assets/icons/heart.svg");
+        }
+        if (n == "coin") { return @image-url("../assets/icons/coin.svg"); }
+        if (n == "wallet") { return @image-url("../assets/icons/wallet.svg"); }
+        if (n == "fish") { return @image-url("../assets/icons/fish.svg"); }
+        if (n == "seal") { return @image-url("../assets/icons/seal.svg"); }
+        if (n == "menu") { return @image-url("../assets/icons/menu.svg"); }
+        if (n == "list") { return @image-url("../assets/icons/list.svg"); }
+        if (n == "calendar") { return @image-url("../assets/icons/calendar.svg"); }
+        if (n == "arrow-right") { return @image-url("../assets/icons/arrow-right.svg"); }
+        if (n == "arrow-down-left") { return @image-url("../assets/icons/arrow-down-left.svg"); }
+        if (n == "arrow-up-right") { return @image-url("../assets/icons/arrow-up-right.svg"); }
+        if (n == "funnel") { return @image-url("../assets/icons/funnel.svg"); }
+        if (n == "dots") { return @image-url("../assets/icons/dots.svg"); }
+        return @image-url("../assets/icons/table.svg");
     }
 
-    Text {
+    Image {
         width: parent.width;
         height: parent.height;
-        text: icon-glyph(root.name);
-        font-family: "Phosphor";
-        font-size: root.size;
-        color: root.tint;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+        source: icon-source(root.name, root.filled);
+        colorize: root.tint;
+        image-fit: contain;
     }
+}
+
+export component BrandLogo inherits Image {
+    in property <bool> dark: Theme.dark-mode;
+    source: root.dark
+        ? @image-url("../assets/finkas-logo-dark.svg")
+        : @image-url("../assets/finkas-logo-light.svg");
+    image-fit: contain;
 }

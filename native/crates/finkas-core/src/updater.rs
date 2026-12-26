@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 const GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/Musa-project-1/FinTrack/releases/latest";
-pub const GITHUB_RELEASES_WEB: &str = "https://github.com/Musa-project-1/FinTrack/releases/latest";
+    "https://api.github.com/repos/Musa-project-1/FinKas/releases/latest";
+pub const GITHUB_RELEASES_WEB: &str = "https://github.com/Musa-project-1/FinKas/releases/latest";
 
 pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     let raw = raw.strip_prefix(['v', 'V']).unwrap_or(raw);
@@ -63,7 +63,7 @@ pub async fn check_github_release(
         .await
         .map_err(|e| e.to_string())?;
     let release_url = release.html_url.filter(|raw| {
-        raw.starts_with("https://github.com/Musa-project-1/FinTrack/releases/")
+        raw.starts_with("https://github.com/Musa-project-1/FinKas/releases/")
             && validate_external_url(raw, DEFAULT_ORIGIN).is_ok()
     });
     Ok(UpdateCheckResult {
@@ -105,12 +105,12 @@ mod tests {
     async fn checks_headers_release_links_and_unicode_notes() {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let api = format!("http://{}", server.local_addr().unwrap());
-        let valid = "https://github.com/Musa-project-1/FinTrack/releases/tag/v1.2.0-native";
+        let valid = "https://github.com/Musa-project-1/FinKas/releases/tag/v1.2.0-native";
         let worker = thread::spawn(move || {
             for url in [
                 valid,
                 "https://example.org/",
-                "https://github.com/Musa-project-1/FinTrack/releases/../settings",
+                "https://github.com/Musa-project-1/FinKas/releases/../settings",
             ] {
                 let (mut socket, _) = server.accept().unwrap();
                 let mut reader = BufReader::new(&socket);

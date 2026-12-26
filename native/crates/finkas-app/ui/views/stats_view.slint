@@ -17,6 +17,22 @@ export component StatsView inherits VerticalLayout {
     callback year-stepped(int);
 
     property <int> active-bar-index: -1;
+    property <bool> bars-entered: true;
+
+    changed active-year => {
+        root.active-bar-index = -1;
+        if (!Theme.reduced-motion) {
+            root.bars-entered = false;
+        }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: !root.bars-entered;
+        triggered() => {
+            root.bars-entered = true;
+        }
+    }
 
     spacing: 16px;
     alignment: start;
@@ -157,7 +173,7 @@ export component StatsView inherits VerticalLayout {
                         alignment: center;
                         spacing: 4px;
                         Text {
-                            text: "Saldo Akhir " + root.active-year;
+                            text: "Ringkasan Tahun " + root.active-year;
                             font-size: 11.5px;
                             font-weight: 600;
                             color: Theme.accent-strong;
@@ -172,7 +188,7 @@ export component StatsView inherits VerticalLayout {
                             overflow: elide;
                         }
                         Text {
-                            text: "Masuk " + (Theme.privacy-mode ? "Rp •••" : root.total-in-text)
+                            text: "Saldo akhir tahun · Masuk " + (Theme.privacy-mode ? "Rp •••" : root.total-in-text)
                                 + " · Keluar " + (Theme.privacy-mode ? "Rp •••" : root.total-out-text);
                             font-family: Theme.font-mono;
                             font-size: 10.5px;
@@ -226,7 +242,7 @@ export component StatsView inherits VerticalLayout {
                         spacing: 6px;
                         Text {
                             horizontal-stretch: 1;
-                            text: "Saldo Akhir";
+                            text: "Akhir " + root.active-year;
                             font-size: 11px;
                             font-weight: 600;
                             color: Theme.accent-strong;
@@ -411,7 +427,9 @@ export component StatsView inherits VerticalLayout {
                         background: (root.active-bar-index == idx || bar-ta.has-hover)
                             ? Theme.surface-2
                             : transparent;
-                        animate background { duration: Theme.t-fast; }
+                        border-width: root.active-bar-index == idx ? 1px : 0px;
+                        border-color: Theme.accent-border.with-alpha(0.5);
+                        animate background, border-color { duration: Theme.t-fast; }
 
                         bar-ta := TouchArea {
                             mouse-cursor: pointer;
@@ -438,7 +456,7 @@ export component StatsView inherits VerticalLayout {
                                     alignment: center;
                                     spacing: root.is-desktop ? 4px : 2px;
 
-                                    // Inflow bar (Revolut-style staggered trail grow on entry)
+                                    // Inflow bar (Revolut-style staggered trail grow on entry & year switch)
                                     Rectangle {
                                         width: root.is-desktop ? 12px : 7px;
                                         height: root.is-desktop ? 172px : 142px;
@@ -446,14 +464,17 @@ export component StatsView inherits VerticalLayout {
                                         Rectangle {
                                             y: parent.height - self.height;
                                             width: parent.width;
-                                            height: (root.cascade-entered || Theme.reduced-motion)
+                                            height: ((root.cascade-entered && root.bars-entered) || Theme.reduced-motion)
                                                 ? max(b.inflow-ratio > 0 ? 4px : 0px, (root.is-desktop ? 166px : 136px) * b.inflow-ratio)
                                                 : 0px;
                                             border-radius: 4px;
-                                            background: Theme.income;
+                                            background: (root.active-bar-index == idx || bar-ta.has-hover)
+                                                ? Theme.income-strong
+                                                : (root.active-bar-index >= 0 ? Theme.income.with-alpha(0.42) : Theme.income);
+                                            animate background { duration: Theme.t-fast; }
                                             animate height {
-                                                duration: Theme.reduced-motion ? 0ms : 360ms;
-                                                delay: Theme.reduced-motion ? 0ms : (idx * 22ms);
+                                                duration: Theme.reduced-motion ? 0ms : 220ms;
+                                                delay: Theme.reduced-motion ? 0ms : (idx * 14ms);
                                                 easing: cubic-bezier(0.22, 1, 0.36, 1);
                                             }
                                         }
@@ -467,14 +488,17 @@ export component StatsView inherits VerticalLayout {
                                         Rectangle {
                                             y: parent.height - self.height;
                                             width: parent.width;
-                                            height: (root.cascade-entered || Theme.reduced-motion)
+                                            height: ((root.cascade-entered && root.bars-entered) || Theme.reduced-motion)
                                                 ? max(b.outflow-ratio > 0 ? 4px : 0px, (root.is-desktop ? 166px : 136px) * b.outflow-ratio)
                                                 : 0px;
                                             border-radius: 4px;
-                                            background: Theme.outflow;
+                                            background: (root.active-bar-index == idx || bar-ta.has-hover)
+                                                ? Theme.outflow-strong
+                                                : (root.active-bar-index >= 0 ? Theme.outflow.with-alpha(0.42) : Theme.outflow);
+                                            animate background { duration: Theme.t-fast; }
                                             animate height {
-                                                duration: Theme.reduced-motion ? 0ms : 360ms;
-                                                delay: Theme.reduced-motion ? 0ms : (idx * 22ms + 30ms);
+                                                duration: Theme.reduced-motion ? 0ms : 220ms;
+                                                delay: Theme.reduced-motion ? 0ms : (idx * 14ms + 20ms);
                                                 easing: cubic-bezier(0.22, 1, 0.36, 1);
                                             }
                                         }

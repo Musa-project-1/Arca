@@ -25,7 +25,7 @@ use crate::controller::{
     handle_copy_member_wa, handle_copy_receipt, handle_copy_self_pay, handle_copy_wa_reminder,
     handle_dues_cell_clicked, handle_export_history_csv, handle_export_report_csv,
     handle_history_bulk_delete_requested, handle_master_add_category, handle_master_add_member,
-    handle_master_add_skipped_month, handle_master_open_member_wa,
+    handle_master_add_skipped_month, handle_master_monthly_fee_changed, handle_master_open_member_wa,
     handle_master_remove_skipped_month, handle_master_request_delete_category,
     handle_master_request_delete_group, handle_master_request_delete_member,
     handle_master_request_revoke_super_admin, handle_master_save_kas_start,
@@ -150,6 +150,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
     {
         let c = ctrl.borrow();
         ui.set_toasts(ModelRc::from(c.toasts_model.clone()));
+        ui.set_kpi_saldo_slots(ModelRc::from(c.kpi_saldo_slots_model.clone()));
+        ui.set_kpi_masuk_slots(ModelRc::from(c.kpi_masuk_slots_model.clone()));
+        ui.set_kpi_keluar_slots(ModelRc::from(c.kpi_keluar_slots_model.clone()));
         ui.set_kasi_particles(ModelRc::from(c.kasi_particles_model.clone()));
         ui.set_dues_rows(ModelRc::from(c.dues_rows_model.clone()));
     }
@@ -213,6 +216,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
             if was_maximized {
                 win.set_maximized(true);
             }
+            ui.set_window_maximized(win.is_maximized());
             ui.set_inspector_open(fit_w >= 1340 || was_maximized);
         });
     }
@@ -220,7 +224,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     // Save clamped window geometry when closing (desktop only).
     #[cfg(not(target_os = "android"))]
     {
-        let ctrl = ctrl.clone();
+        let ctrl_cr = ctrl.clone();
         let ui_w = ui.as_weak();
         ui.window().on_close_requested(move || {
             if let Some(ui) = ui_w.upgrade() {
@@ -228,7 +232,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
                     .window()
                     .with_winit_window(|w| w.is_maximized())
                     .unwrap_or(false);
-                let mut c = ctrl.borrow_mut();
+                let mut c = ctrl_cr.borrow_mut();
                 c.prefs.window_maximized = is_maximized;
                 if !is_maximized {
                     let sf = ui.window().scale_factor().max(0.5);
@@ -243,6 +247,81 @@ pub fn run() -> Result<(), slint::PlatformError> {
             }
             slint::CloseRequestResponse::HideWindow
         });
+
+        let ui_drag = ui.as_weak();
+        ui.on_window_drag(move || {
+            if let Some(ui) = ui_drag.upgrade() {
+                let _ = ui.window().with_winit_window(|w| {
+                    let _ = w.drag_window();
+                });
+            }
+        });
+
+        let ui_resize = ui.as_weak();
+        ui.on_window_drag_resize(move |dir| {
+            let resize_dir = match dir {
+                0 => winit::window::ResizeDirection::North,
+                1 => winit::window::ResizeDirection::South,
+                2 => winit::window::ResizeDirection::West,
+                3 => winit::window::ResizeDirection::East,
+                4 => winit::window::ResizeDirection::NorthWest,
+                5 => winit::window::ResizeDirection::NorthEast,
+                6 => winit::window::ResizeDirection::SouthWest,
+                7 => winit::window::ResizeDirection::SouthEast,
+                _ => return,
+            };
+            if let Some(ui) = ui_resize.upgrade() {
+                let _ = ui.window().with_winit_window(|w| {
+                    let _ = w.drag_resize_window(resize_dir);
+                });
+            }
+        });
+
+        let ui_min = ui.as_weak();
+        ui.on_window_minimize(move || {
+            if let Some(ui) = ui_min.upgrade() {
+                let _ = ui.window().with_winit_window(|w| {
+                    w.set_minimized(true);
+                });
+            }
+        });
+
+        let ui_max = ui.as_weak();
+        ui.on_window_toggle_maximize(move || {
+            if let Some(ui) = ui_max.upgrade() {
+                if let Some(next) = ui.window().with_winit_window(|w| {
+                    let next = !w.is_maximized();
+                    w.set_maximized(next);
+                    next
+                }) {
+                    ui.set_window_maximized(next);
+                }
+            }
+        });
+
+        let ctrl_close = ctrl.clone();
+        let ui_close = ui.as_weak();
+        ui.on_window_close(move || {
+            if let Some(ui) = ui_close.upgrade() {
+                let is_maximized = ui
+                    .window()
+                    .with_winit_window(|w| w.is_maximized())
+                    .unwrap_or(false);
+                let mut c = ctrl_close.borrow_mut();
+                c.prefs.window_maximized = is_maximized;
+                if !is_maximized {
+                    let sf = ui.window().scale_factor().max(0.5);
+                    let phys = ui.window().size();
+                    let lw = (phys.width as f32 / sf).round() as u32;
+                    let lh = (phys.height as f32 / sf).round() as u32;
+                    let (cw, ch) = clamp_window_size(lw, lh);
+                    c.prefs.window_width = cw;
+                    c.prefs.window_height = ch;
+                }
+                c.save_prefs();
+            }
+            let _ = slint::quit_event_loop();
+        });
     }
 
     // Desktop-only winit window events (auto-privacy on blur & OS theme sync).
@@ -251,8 +330,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let ctrl_ev = ctrl.clone();
         let ui_ev = ui.as_weak();
         let wake_ev = wake_anim_timer.clone();
-        let _ = ui.window().on_winit_window_event(move |_win, event| {
+        let _ = ui.window().on_winit_window_event(move |win, event| {
             match event {
+                winit::event::WindowEvent::Resized(_) => {
+                    if let Some(ui) = ui_ev.upgrade() {
+                        ui.set_window_maximized(win.is_maximized());
+                    }
+                }
                 winit::event::WindowEvent::Focused(focused) => {
                     if *focused {
                         wake_ev();
@@ -274,9 +358,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 winit::event::WindowEvent::ThemeChanged(theme) => {
                     if let Some(ui) = ui_ev.upgrade() {
                         let mut c = ctrl_ev.borrow_mut();
-                        c.os_dark_mode = matches!(theme, winit::window::Theme::Dark);
+                        let next_os_dark = matches!(theme, winit::window::Theme::Dark);
                         if c.prefs.theme_mode == 2 {
-                            c.apply_theme_to_ui(&ui);
+                            c.apply_theme_with_wipe(&ui, |c| {
+                                c.os_dark_mode = next_os_dark;
+                            });
+                        } else {
+                            c.os_dark_mode = next_os_dark;
                         }
                     }
                 }
@@ -331,6 +419,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     })();
 
     ui.set_wib_clock(current_wib_label().into());
+    ui.set_is_android(cfg!(target_os = "android"));
+    ui.global::<Theme>().set_is_gpu(cfg!(target_os = "android"));
     {
         let mut c = ctrl.borrow_mut();
         c.apply_prefs_to_ui(&ui);
@@ -367,8 +457,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
                             c.client.is_super_admin()
                         };
                         if is_super && ui.get_master_tab() >= 3 {
-                            spawn_fetch_group_admin_list(&ctrl);
-                            spawn_fetch_super_admins(&ctrl);
+                            spawn_fetch_group_admin_list(&ctrl, &ui);
+                            spawn_fetch_super_admins(&ctrl, &ui);
                         }
                     }
                     5 => {
@@ -409,6 +499,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
         ui.on_refresh_requested(move || {
             wake();
             if let Some(ui) = ui_w.upgrade() {
+                if ui.get_is_loading() {
+                    return;
+                }
                 let gid = ctrl.borrow().active_group_id.clone();
                 if gid.is_empty() {
                     spawn_boot(&ctrl);
@@ -497,10 +590,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let ui_w = ui.as_weak();
         ui.on_toggle_palette(move |idx| {
             if let Some(ui) = ui_w.upgrade() {
-                let mut c = ctrl.borrow_mut();
-                c.prefs.palette_index = idx.clamp(0, 3);
-                c.save_prefs();
-                ui.global::<Theme>().set_palette_index(c.prefs.palette_index);
+                ctrl.borrow_mut().apply_theme_with_wipe(&ui, |c| {
+                    c.prefs.palette_index = idx.clamp(0, 3);
+                });
             }
         });
     }
@@ -509,11 +601,18 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let ui_w = ui.as_weak();
         ui.on_toggle_dark_mode(move || {
             if let Some(ui) = ui_w.upgrade() {
-                let mut c = ctrl.borrow_mut();
-                let next_dark = !c.effective_dark_mode();
-                c.prefs.theme_mode = if next_dark { 1 } else { 0 };
-                c.apply_theme_to_ui(&ui);
-                c.save_prefs();
+                ctrl.borrow_mut().apply_theme_with_wipe(&ui, |c| {
+                    let next_dark = !c.effective_dark_mode();
+                    c.prefs.theme_mode = if next_dark { 1 } else { 0 };
+                });
+            }
+        });
+    }
+    {
+        let ui_w = ui.as_weak();
+        ui.on_theme_wipe_finished(move || {
+            if let Some(ui) = ui_w.upgrade() {
+                ui.set_theme_wipe_snapshot(slint::Image::default());
             }
         });
     }
@@ -555,9 +654,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_w.upgrade() {
                 let mut c = ctrl.borrow_mut();
                 c.prefs.ambient_enabled = !c.prefs.ambient_enabled;
+                if c.prefs.ambient_enabled && c.prefs.ambient_style == 1 {
+                    c.prefs.ambient_style = 0;
+                }
                 c.save_prefs();
-                ui.global::<Theme>()
-                    .set_ambient_enabled(c.prefs.ambient_enabled);
+                let theme = ui.global::<Theme>();
+                theme.set_ambient_enabled(c.prefs.ambient_enabled);
+                theme.set_ambient_style(c.prefs.ambient_style);
             }
         });
     }
@@ -567,10 +670,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
         ui.on_select_ambient_style(move |idx| {
             if let Some(ui) = ui_w.upgrade() {
                 let mut c = ctrl.borrow_mut();
-                c.prefs.ambient_style = idx.clamp(0, 4);
-                if !c.prefs.ambient_enabled {
-                    c.prefs.ambient_enabled = true;
-                }
+                let clamped = idx.clamp(0, 4);
+                c.prefs.ambient_style = clamped;
+                c.prefs.ambient_enabled = clamped != 1;
                 c.save_prefs();
                 let theme = ui.global::<Theme>();
                 theme.set_ambient_enabled(c.prefs.ambient_enabled);
@@ -657,6 +759,36 @@ pub fn run() -> Result<(), slint::PlatformError> {
     {
         let ctrl = ctrl.clone();
         let ui_w = ui.as_weak();
+        ui.on_toggle_haptics_enabled(move || {
+            if let Some(ui) = ui_w.upgrade() {
+                let enabled = {
+                    let mut c = ctrl.borrow_mut();
+                    c.prefs.haptics_enabled = !c.prefs.haptics_enabled;
+                    c.save_prefs();
+                    ui.set_haptics_enabled(c.prefs.haptics_enabled);
+                    c.prefs.haptics_enabled
+                };
+                if enabled {
+                    crate::platform::trigger_haptic(crate::platform::HapticKind::LightTick, true);
+                }
+            }
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_haptic_feedback(move |kind| {
+            let enabled = ctrl.borrow().prefs.haptics_enabled;
+            let hk = match kind {
+                0 => crate::platform::HapticKind::LightTick,
+                1 => crate::platform::HapticKind::Success,
+                _ => crate::platform::HapticKind::Error,
+            };
+            crate::platform::trigger_haptic(hk, enabled);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
         ui.on_toggle_member_check(move |mid| {
             if let Some(ui) = ui_w.upgrade() {
                 let mut c = ctrl.borrow_mut();
@@ -664,6 +796,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
                     return;
                 }
                 c.toggle_dues_row_check(&ui, mid.as_str());
+                crate::platform::trigger_haptic(
+                    crate::platform::HapticKind::LightTick,
+                    c.prefs.haptics_enabled,
+                );
             }
         });
     }
@@ -718,6 +854,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let ui_w = ui.as_weak();
         ui.on_dues_cell_clicked(move |mid, m_idx, year, sc| {
             if let Some(ui) = ui_w.upgrade() {
+                if ui.get_ledger_ready() {
+                    let haptics_enabled = ctrl.borrow().prefs.haptics_enabled;
+                    crate::platform::trigger_haptic(
+                        crate::platform::HapticKind::LightTick,
+                        haptics_enabled,
+                    );
+                }
                 handle_dues_cell_clicked(&ctrl, &ui, mid.as_str(), m_idx, year, sc);
             }
         });
@@ -957,8 +1100,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 ui.set_master_superadmin_error("".into());
                 let is_super = ctrl.borrow().client.is_super_admin();
                 if is_super && idx >= 3 {
-                    spawn_fetch_group_admin_list(&ctrl);
-                    spawn_fetch_super_admins(&ctrl);
+                    spawn_fetch_group_admin_list(&ctrl, &ui);
+                    spawn_fetch_super_admins(&ctrl, &ui);
                 } else {
                     ctrl.borrow().refresh_master_ui(&ui);
                 }
@@ -1051,6 +1194,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
         });
     }
     {
+        let ui_w = ui.as_weak();
+        ui.on_master_monthly_fee_changed(move |val| {
+            if let Some(ui) = ui_w.upgrade() {
+                handle_master_monthly_fee_changed(&ui, val.as_str());
+            }
+        });
+    }
+    {
         let ctrl = ctrl.clone();
         let ui_w = ui.as_weak();
         ui.on_master_save_monthly_fee(move |val| {
@@ -1079,8 +1230,11 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     {
         let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
         ui.on_master_remove_skipped_month(move |code| {
-            handle_master_remove_skipped_month(&ctrl, code.as_str());
+            if let Some(ui) = ui_w.upgrade() {
+                handle_master_remove_skipped_month(&ctrl, &ui, code.as_str());
+            }
         });
     }
     {
@@ -1101,9 +1255,15 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     {
         let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
         ui.on_master_refresh_super_admin_data(move || {
-            spawn_fetch_group_admin_list(&ctrl);
-            spawn_fetch_super_admins(&ctrl);
+            if let Some(ui) = ui_w.upgrade() {
+                if ui.get_super_admin_loading() {
+                    return;
+                }
+                spawn_fetch_group_admin_list(&ctrl, &ui);
+                spawn_fetch_super_admins(&ctrl, &ui);
+            }
         });
     }
     {
@@ -1271,25 +1431,53 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let ui_w = ui.as_weak();
         ui.on_set_theme_mode(move |mode| {
             if let Some(ui) = ui_w.upgrade() {
-                let mut c = ctrl.borrow_mut();
-                c.prefs.theme_mode = mode.clamp(0, 2);
-                c.apply_theme_to_ui(&ui);
-                c.save_prefs();
+                ctrl.borrow_mut().apply_theme_with_wipe(&ui, |c| {
+                    c.prefs.theme_mode = mode.clamp(0, 2);
+                });
             }
         });
     }
     {
         let ctrl = ctrl.clone();
         let ui_w = ui.as_weak();
+        let wake = wake_anim_timer.clone();
         ui.on_set_compact_mode(move |mode| {
-            if let Some(ui) = ui_w.upgrade() {
+            let should_wake = if let Some(ui) = ui_w.upgrade() {
+                let reduced = ui.global::<Theme>().get_reduced_motion();
                 let mut c = ctrl.borrow_mut();
                 c.prefs.compact_numbers = mode == 1;
                 ui.set_compact_mode(if c.prefs.compact_numbers { 1 } else { 0 });
                 c.save_prefs();
-                ui.set_kpi_saldo_text(c.format_kpi_amount(c.saldo_roll.current).into());
-                ui.set_kpi_masuk_text(c.format_kpi_amount(c.masuk_roll.current).into());
-                ui.set_kpi_keluar_text(c.format_kpi_amount(c.keluar_roll.current).into());
+                let saldo_txt = c.format_kpi_amount(c.saldo_roll.target);
+                let masuk_txt = c.format_kpi_amount(c.masuk_roll.target);
+                let keluar_txt = c.format_kpi_amount(c.keluar_roll.target);
+                if reduced {
+                    c.saldo_roll.set_formatted_immediate(&saldo_txt);
+                    c.masuk_roll.set_formatted_immediate(&masuk_txt);
+                    c.keluar_roll.set_formatted_immediate(&keluar_txt);
+                } else {
+                    c.saldo_roll.roll_formatted(&saldo_txt, true, false);
+                    c.masuk_roll.roll_formatted(&masuk_txt, true, false);
+                    c.keluar_roll.roll_formatted(&keluar_txt, true, false);
+                }
+                ui.set_kpi_saldo_text(saldo_txt.into());
+                ui.set_kpi_masuk_text(masuk_txt.into());
+                ui.set_kpi_keluar_text(keluar_txt.into());
+                c.sync_all_kpi_slots();
+                c.refresh_dues_ui(&ui);
+                c.refresh_history_ui(&ui);
+                c.refresh_stats_ui(&ui);
+                c.refresh_cash_report_ui(&ui);
+                let mid = c.selected_member_id.clone();
+                if !mid.is_empty() {
+                    c.populate_member_inspector(&ui, &mid);
+                }
+                !reduced
+            } else {
+                false
+            };
+            if should_wake {
+                wake();
             }
         });
     }
@@ -1402,8 +1590,11 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     {
         let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
         ui.on_inspector_download_attachment(move || {
-            spawn_download_attachment(&ctrl);
+            if let Some(ui) = ui_w.upgrade() {
+                spawn_download_attachment(&ctrl, &ui);
+            }
         });
     }
     {
@@ -1853,54 +2044,106 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let wake = wake_anim_timer.clone();
         ui.on_escape_pressed(move || {
             if let Some(ui) = ui_w.upgrade() {
+                if ui.get_closing_modal_id() != 0 {
+                    return;
+                }
+                let reduced = ui.global::<Theme>().get_reduced_motion();
                 let splash_open = ctrl.borrow().splash_active;
                 if splash_open {
                     ctrl.borrow_mut().splash_skip_requested = true;
                     wake();
                 } else if ui.get_confirm_open() {
-                    ui.set_confirm_open(false);
-                    {
-                        let mut c = ctrl.borrow_mut();
-                        c.pending_delete_trx_id.clear();
-                        c.pending_confirm = PendingConfirm::None;
+                    if reduced {
+                        ui.set_confirm_open(false);
+                        {
+                            let mut c = ctrl.borrow_mut();
+                            c.pending_delete_trx_id.clear();
+                            c.pending_confirm = PendingConfirm::None;
+                        }
+                    } else {
+                        ui.set_closing_modal_id(1);
                     }
                     wake();
                 } else if ui.get_attachment_lightbox_open() {
-                    ui.set_attachment_lightbox_open(false);
+                    if reduced {
+                        ui.set_attachment_lightbox_open(false);
+                    } else {
+                        ui.set_closing_modal_id(2);
+                    }
                     wake();
                 } else if ui.get_quickpay_open() {
-                    ui.set_quickpay_open(false);
+                    if reduced {
+                        ui.set_quickpay_open(false);
+                    } else {
+                        ui.set_closing_modal_id(3);
+                    }
                     wake();
                 } else if ui.get_composer_modal_open() {
-                    ui.set_composer_modal_open(false);
-                    ctrl.borrow_mut().pending_clear_bulk_on_save = false;
+                    if reduced {
+                        ui.set_composer_modal_open(false);
+                        ctrl.borrow_mut().pending_clear_bulk_on_save = false;
+                    } else {
+                        ui.set_closing_modal_id(4);
+                    }
                     wake();
                 } else if ui.get_palette_open() {
                     ui.set_palette_open(false);
                     wake();
                 } else if ui.get_login_open() {
-                    ui.set_login_open(false);
+                    if reduced {
+                        ui.set_login_open(false);
+                    } else {
+                        ui.set_closing_modal_id(5);
+                    }
                     handle_cancel_google_login(&ctrl, &ui);
                     wake();
                 } else if ui.get_pin_open() {
-                    ui.set_pin_open(false);
+                    if reduced {
+                        ui.set_pin_open(false);
+                    } else {
+                        ui.set_closing_modal_id(6);
+                    }
                     wake();
                 } else if ui.get_group_picker_open() {
-                    ui.set_group_picker_open(false);
+                    if reduced {
+                        ui.set_group_picker_open(false);
+                    } else {
+                        ui.set_closing_modal_id(7);
+                    }
                     wake();
                 } else if ui.get_mobile_more_open() {
-                    ui.set_mobile_more_open(false);
+                    if reduced {
+                        ui.set_mobile_more_open(false);
+                    } else {
+                        ui.set_closing_modal_id(8);
+                    }
                     wake();
                 } else if ui.get_workspace_gate_open() {
-                    ui.set_workspace_gate_open(false);
-                    wake();
-                } else if ui.get_inspector_open() && ui.get_inspector_mode() != "theme" {
-                    let is_admin_desk =
-                        ui.get_is_desktop() && ctrl.borrow().is_effective_admin();
-                    if is_admin_desk && ui.get_inspector_mode() != "priorities" {
-                        ui.set_inspector_mode("priorities".into());
+                    if reduced {
+                        ui.set_workspace_gate_open(false);
                     } else {
-                        ui.set_inspector_mode("theme".into());
+                        ui.set_closing_modal_id(9);
+                    }
+                    wake();
+                } else if ui.get_inspector_open() {
+                    let insp_is_overlay = (ui.get_is_desktop() && !ui.get_dock_inspector())
+                        || (!ui.get_is_desktop() && ui.get_inspector_mode() != "theme");
+                    if insp_is_overlay {
+                        if reduced {
+                            ui.set_inspector_open(false);
+                            ctrl.borrow_mut().clear_attachment_preview(&ui);
+                        } else {
+                            ui.set_closing_modal_id(10);
+                        }
+                        wake();
+                    } else if ui.get_inspector_mode() != "theme" {
+                        let is_admin_desk =
+                            ui.get_is_desktop() && ctrl.borrow().is_effective_admin();
+                        if is_admin_desk && ui.get_inspector_mode() != "priorities" {
+                            ui.set_inspector_mode("priorities".into());
+                        } else {
+                            ui.set_inspector_mode("theme".into());
+                        }
                     }
                 }
             }
@@ -1911,12 +2154,19 @@ pub fn run() -> Result<(), slint::PlatformError> {
     {
         let ctrl = ctrl.clone();
         let ui_w = ui.as_weak();
+        let wake = wake_anim_timer.clone();
         ui.on_dismiss_toast(move |id| {
-            let mut c = ctrl.borrow_mut();
-            c.toasts.dismiss(id);
-            c.toast_paths.remove(&id);
-            c.sync_toasts();
-            let _ = &ui_w;
+            let reduced = ui_w
+                .upgrade()
+                .map(|ui| ui.global::<Theme>().get_reduced_motion())
+                .unwrap_or(false);
+            {
+                let mut c = ctrl.borrow_mut();
+                c.toasts.begin_dismiss(id, reduced);
+                c.toast_paths.remove(&id);
+                c.sync_toasts();
+            }
+            wake();
         });
     }
     {
@@ -1932,6 +2182,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let ctrl = ctrl.clone();
         ui.on_toast_hover_changed(move |id, hovered| {
             ctrl.borrow_mut().toasts.set_hovered(id, hovered);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.on_toast_stack_hover_changed(move |hovered| {
+            ctrl.borrow_mut().toasts.set_stack_hovered(hovered);
         });
     }
 
@@ -2201,15 +2457,21 @@ pub fn run() -> Result<(), slint::PlatformError> {
             }
 
             // Demand-driven KPI odometer rolls
-            let kpi_was_active = c.saldo_roll.active || c.masuk_roll.active || c.keluar_roll.active;
+            let kpi_was_active = c.saldo_roll.is_animating()
+                || c.masuk_roll.is_animating()
+                || c.keluar_roll.is_animating();
             if kpi_was_active {
                 let p1 = c.saldo_roll.tick(dt_ms, reduced);
                 let p2 = c.masuk_roll.tick(dt_ms, reduced);
                 let p3 = c.keluar_roll.tick(dt_ms, reduced);
-                ui.set_kpi_saldo_text(c.format_kpi_amount(c.saldo_roll.current).into());
-                ui.set_kpi_masuk_text(c.format_kpi_amount(c.masuk_roll.current).into());
-                ui.set_kpi_keluar_text(c.format_kpi_amount(c.keluar_roll.current).into());
+                let _ = c.saldo_roll.tick_slots(dt_ms, reduced);
+                let _ = c.masuk_roll.tick_slots(dt_ms, reduced);
+                let _ = c.keluar_roll.tick_slots(dt_ms, reduced);
+                ui.set_kpi_saldo_text(c.format_kpi_amount(c.saldo_roll.target).into());
+                ui.set_kpi_masuk_text(c.format_kpi_amount(c.masuk_roll.target).into());
+                ui.set_kpi_keluar_text(c.format_kpi_amount(c.keluar_roll.target).into());
                 ui.set_kpi_roll_phase(p1.max(p2).max(p3));
+                c.sync_all_kpi_slots();
             }
 
             // Demand-driven liquid save button
@@ -2243,6 +2505,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
                     }
                     ui.set_medallion_halo_progress(0.0);
                     ui.set_medallion_stage(2);
+                    if ui.get_medallion_tone() != 2 {
+                        crate::platform::trigger_haptic(
+                            crate::platform::HapticKind::Success,
+                            c.prefs.haptics_enabled,
+                        );
+                    }
                 } else if med_tick.stage_changed && c.medallion_stage == 0 {
                     c.medallion_settled_label.clear();
                     c.medallion_settled_sub = None;
@@ -2254,8 +2522,11 @@ pub fn run() -> Result<(), slint::PlatformError> {
             }
 
             // Demand-driven toast countdowns (persistent VecModel, zero churn when empty)
+            // Pause toast lifecycle while startup splash covers the viewport so startup toasts aren't lost.
             if !c.toasts.items.is_empty() || c.toasts_model.row_count() > 0 {
-                c.toasts.tick(dt_ms);
+                if !c.splash_active {
+                    c.toasts.tick_animated(dt_ms, reduced);
+                }
                 if !c.toast_paths.is_empty() {
                     let active_ids: Vec<i32> = c.toasts.items.iter().map(|t| t.id).collect();
                     c.toast_paths.retain(|id, _| active_ids.contains(id));
@@ -2319,7 +2590,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 spawn_heartbeat(&ctrl, &ui);
                 c = ctrl.borrow_mut();
             }
-            let kpi_active = c.saldo_roll.active || c.masuk_roll.active || c.keluar_roll.active;
+            let kpi_active = c.saldo_roll.is_animating()
+                || c.masuk_roll.is_animating()
+                || c.keluar_roll.is_animating();
             let kasi_needs_fast = kasi_mounted
                 && !modal_overlay_open
                 && (c.kasi.has_active_animation() || c.kasi_particles_had_active || kasi_was_animating);

@@ -19,7 +19,7 @@ pub fn validate_external_url(raw: &str, public_origin: &str) -> Result<Url, &'st
     let url = Url::parse(raw).map_err(|_| INVALID)?;
     let origin = url.origin().ascii_serialization();
     if url.host_str() == Some("github.com") {
-        const RELEASES: &str = "/Musa-project-1/FinTrack/releases";
+        const RELEASES: &str = "/Musa-project-1/FinKas/releases";
         // URL parsing normalizes dot segments, including percent-encoded ones.
         let raw_path = raw["https://".len() + authority.len()..]
             .split(['?', '#'])
@@ -48,19 +48,19 @@ mod tests {
     fn only_finkas_github_releases() {
         let check = |s| validate_external_url(s, DEFAULT_ORIGIN);
         for url in [
-            "https://github.com/Musa-project-1/FinTrack/releases",
-            "https://github.com/Musa-project-1/FinTrack/releases/tag/v1.2.0-native",
+            "https://github.com/Musa-project-1/FinKas/releases",
+            "https://github.com/Musa-project-1/FinKas/releases/tag/v1.2.0-native",
         ] {
             assert!(check(url).is_ok(), "{url}");
         }
         for url in [
             "https://github.com/other/repo",
-            "https://github.com/Musa-project-1/FinTrack/issues",
-            "https://github.com/Musa-project-1/FinTrack/releases-evil",
-            "https://github.com/Musa-project-1/FinTrack/releases/../settings",
-            "https://github.com/Musa-project-1/FinTrack/releases/tag/%2e%2e/latest",
-            "https://user@github.com/Musa-project-1/FinTrack/releases/",
-            "https://github.com.evil/Musa-project-1/FinTrack/releases/",
+            "https://github.com/Musa-project-1/FinKas/issues",
+            "https://github.com/Musa-project-1/FinKas/releases-evil",
+            "https://github.com/Musa-project-1/FinKas/releases/../settings",
+            "https://github.com/Musa-project-1/FinKas/releases/tag/%2e%2e/latest",
+            "https://user@github.com/Musa-project-1/FinKas/releases/",
+            "https://github.com.evil/Musa-project-1/FinKas/releases/",
         ] {
             assert!(check(url).is_err(), "{url}");
         }

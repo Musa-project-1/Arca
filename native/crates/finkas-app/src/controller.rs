@@ -20,17 +20,17 @@ use finkas_core::exports::{
     format_monthly_report_html, format_receipt_html, format_receipt_text,
 };
 use finkas_core::models::{
-    format_wib_datetime_long, is_unsynced_temp_id, is_valid_group_id, normalize_payment_account,
-    parse_monthly_fee_input, AuditEntry, BuktiMeta, Group, LedgerState, PaymentAccount,
-    SuperAdminEntry, Transaksi, NAMA_BULAN,
+    format_digits_with_dots, format_wib_datetime_long, is_unsynced_temp_id, is_valid_group_id,
+    normalize_payment_account, parse_monthly_fee_input, AuditEntry, BuktiMeta, Group, LedgerState,
+    PaymentAccount, SuperAdminEntry, Transaksi, NAMA_BULAN,
 };
 use finkas_core::mutations::{
     build_add_bulk_transactions, build_add_category, build_add_member, build_add_skipped_month,
-    build_add_transaction, build_delete_transaction, build_edit_transaction,
-    build_remove_skipped_month, build_set_kas_start, build_set_monthly_fee,
+    build_add_transaction, build_delete_bulk_transactions, build_delete_transaction,
+    build_edit_transaction, build_remove_skipped_month, build_set_kas_start, build_set_monthly_fee,
     build_set_payment_account, build_update_member_status, compute_initiator_scope,
     delete_group_queue_item, deliver_mutation, dismiss_rejected, list_group_queue, retry_rejected,
-    sync_offline_queue_guarded, MutationDelivery, ReplayMode, SyncReport,
+    sync_offline_queue_guarded, MutationDelivery, ReplayMode, SyncReport, MAX_BULK_DELETE_IDS,
 };
 use finkas_core::offline_queue::OfflineQueue;
 use finkas_core::session::{ApiResult, FinkasClient, GroupDataResponse, PreparedLogin};
@@ -40,13 +40,14 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::models_ui::{
-    build_cash_report_view, build_composer_members, build_delete_category_dual_id,
-    build_delete_member_dual_id, build_dues_view, build_member_dues_cells,
-    build_member_transactions, build_palette_results, build_priority_members,
-    build_quickpay_months, build_stats_view, build_wa_chat_url, compute_totals,
-    filter_audit_entries, filter_history, find_default_dues_category_id, format_month_key_label,
-    format_queue_row, format_rp_mode, format_rp_signed, format_wib_short, ledger_to_report_value,
-    member_initials, member_summary_payload, parse_wib_date_to_iso,
+    build_cash_report_view_with_compact, build_composer_members, build_delete_category_dual_id,
+    build_delete_member_dual_id, build_dues_view_with_compact, build_member_dues_cells,
+    build_member_transactions_with_compact, build_palette_results,
+    build_priority_members_with_compact, build_quickpay_months, build_stats_view_with_compact,
+    build_wa_chat_url, compute_totals, filter_audit_entries, filter_history_with_compact,
+    find_default_dues_category_id, format_month_key_label, format_queue_row, format_rp_mode,
+    format_rp_signed, format_wib_short, ledger_to_report_value, member_initials,
+    member_summary_payload, member_summary_payload_with_compact, parse_wib_date_to_iso,
     step_month_key, validate_snapshot_restore_bytes, AutoPrivacyState, BulkSelection,
     QuickPayMonthData, ValidatedSnapshot,
 };
@@ -62,9 +63,9 @@ use crate::platform::{
 use crate::{
     AppWindow, AuditLogItem, CashReportRowItem, ComposerMemberItem, DuesCellItem, DuesRowItem,
     GroupAdminItem, GroupItem, HistoryRowItem, KasiParticle, MasterCategoryItem, MasterMemberItem,
-    MemberTrxItem, OfflineQueueItem, PaletteResultItem, PriorityMemberItem, QuickPayMonthItem,
-    SimpleOption, SkippedMonthItem, StatsBarItem, StatsBreakdownItem, SuperAdminItem, Theme,
-    ToastItem,
+    MemberTrxItem, OdoSlot, OfflineQueueItem, PaletteResultItem, PriorityMemberItem,
+    QuickPayMonthItem, SimpleOption, SkippedMonthItem, StatsBarItem, StatsBreakdownItem,
+    SuperAdminItem, Theme, ToastItem,
 };
 
 use crate::group_lifecycle::{EventContext, LedgerAvailability};
@@ -137,6 +138,7 @@ pub struct UiMessage {
     event: UiEvent,
 }
 
+#[derive(Clone)]
 struct EventSender {
     tx: Sender<UiMessage>,
     context: EventContext,
@@ -239,6 +241,7 @@ pub enum UiEvent {
         success_title: &'static str,
         medallion_tone: i32,
         is_edit: bool,
+        is_master: bool,
         payload: Value,
         delivery: Result<MutationDelivery, String>,
     },
@@ -266,11 +269,18 @@ pub enum UiEvent {
         trx_id: String,
         preview: Option<(u32, u32, Vec<u8>)>,
     },
+    BulkDeleteProgress {
+        group_id: String,
+        epoch_val: u64,
+        done: usize,
+        total: usize,
+    },
     BulkTransactionsDeleted {
         unauthorized: bool,
         group_id: String,
         epoch_val: u64,
         deleted_ids: Vec<String>,
+        not_found_ids: Vec<String>,
         queued_ids: Vec<String>,
         failed_count: usize,
     },
@@ -526,7 +536,7 @@ pub fn open_confirm_dialog(
     detail: &str,
     confirm_label: &str,
 ) {
-    ui.set_confirm_tone(tone.clamp(0, 2));
+    ui.set_confirm_tone(tone.clamp(0, 3));
     ui.set_confirm_title(title.into());
     ui.set_confirm_message(message.into());
     ui.set_confirm_detail(detail.into());
@@ -624,6 +634,8 @@ pub struct AppController {
     pub history_month_filter: String,
     pub history_bulk_selection: BulkSelection,
     pub history_bulk_deleting: bool,
+    pub master_in_flight: usize,
+    pub super_admin_fetch_in_flight: usize,
     pub bulk_selection: BulkSelection,
     pub selected_trx_id: String,
     pub selected_member_id: String,
@@ -652,6 +664,9 @@ pub struct AppController {
     pub saldo_roll: KpiRollState,
     pub masuk_roll: KpiRollState,
     pub keluar_roll: KpiRollState,
+    pub kpi_saldo_slots_model: Rc<VecModel<OdoSlot>>,
+    pub kpi_masuk_slots_model: Rc<VecModel<OdoSlot>>,
+    pub kpi_keluar_slots_model: Rc<VecModel<OdoSlot>>,
     pub save_btn: LiquidSaveMachine,
     pub copy_ms: f32,
     pub medallion_ms: f32,
@@ -795,6 +810,19 @@ impl AppController {
         let t_now = Instant::now();
         let show_splash = prefs.show_splash_screen;
 
+        let mut saldo_roll = KpiRollState::new(0);
+        saldo_roll.set_formatted_immediate("Rp 0");
+        let mut masuk_roll = KpiRollState::new(0);
+        masuk_roll.set_formatted_immediate("Rp 0");
+        let mut keluar_roll = KpiRollState::new(0);
+        keluar_roll.set_formatted_immediate("−Rp 0");
+        let kpi_saldo_slots_model = Rc::new(VecModel::default());
+        let kpi_masuk_slots_model = Rc::new(VecModel::default());
+        let kpi_keluar_slots_model = Rc::new(VecModel::default());
+        sync_odo_slots_to_ui(&kpi_saldo_slots_model, &saldo_roll);
+        sync_odo_slots_to_ui(&kpi_masuk_slots_model, &masuk_roll);
+        sync_odo_slots_to_ui(&kpi_keluar_slots_model, &keluar_roll);
+
         let ctrl = Self {
             rt,
             tx,
@@ -848,6 +876,8 @@ impl AppController {
             history_month_filter: String::new(),
             history_bulk_selection: BulkSelection::default(),
             history_bulk_deleting: false,
+            master_in_flight: 0,
+            super_admin_fetch_in_flight: 0,
             bulk_selection: BulkSelection::default(),
             selected_trx_id: String::new(),
             selected_member_id: String::new(),
@@ -869,9 +899,12 @@ impl AppController {
             quickpay_months: Vec::new(),
             start_instant: t_now,
             last_frame: t_now,
-            saldo_roll: KpiRollState::new(0),
-            masuk_roll: KpiRollState::new(0),
-            keluar_roll: KpiRollState::new(0),
+            saldo_roll,
+            masuk_roll,
+            keluar_roll,
+            kpi_saldo_slots_model,
+            kpi_masuk_slots_model,
+            kpi_keluar_slots_model,
             save_btn: LiquidSaveMachine::default(),
             copy_ms: 0.0,
             medallion_ms: 0.0,
@@ -972,6 +1005,12 @@ impl AppController {
 
     pub fn sync_toasts(&self) {
         sync_toasts_to_ui(&self.toasts_model, &self.toasts);
+    }
+
+    pub fn sync_all_kpi_slots(&self) {
+        sync_odo_slots_to_ui(&self.kpi_saldo_slots_model, &self.saldo_roll);
+        sync_odo_slots_to_ui(&self.kpi_masuk_slots_model, &self.masuk_roll);
+        sync_odo_slots_to_ui(&self.kpi_keluar_slots_model, &self.keluar_roll);
     }
 
     pub fn sync_kasi_pupils_to_ui(&mut self, ui: &AppWindow) {
@@ -1225,6 +1264,34 @@ impl AppController {
         ui.set_theme_mode(self.prefs.theme_mode);
     }
 
+    pub fn apply_theme_with_wipe(&mut self, ui: &AppWindow, apply: impl FnOnce(&mut Self)) {
+        let (prev_dark, prev_pal) = (self.effective_dark_mode(), self.prefs.palette_index);
+        apply(self);
+        let (next_dark, next_pal) = (self.effective_dark_mode(), self.prefs.palette_index);
+        let visual_changed = next_dark != prev_dark || next_pal != prev_pal;
+        let reduced = ui.global::<Theme>().get_reduced_motion();
+        if visual_changed && !reduced && !ui.get_splash_visible() && !cfg!(test) {
+            if ui.get_theme_wipe_active() {
+                ui.set_theme_wipe_active(false);
+                ui.global::<Theme>().set_theme_switching(false);
+                ui.set_theme_wipe_snapshot(slint::Image::default());
+            }
+            if let Ok(buf) = ui.window().take_snapshot() {
+                ui.set_theme_wipe_snapshot(slint::Image::from_rgba8(buf));
+                ui.global::<Theme>().set_theme_switching(true);
+                ui.global::<Theme>().set_palette_index(self.prefs.palette_index);
+                self.apply_theme_to_ui(ui);
+                ui.set_theme_wipe_accent(ui.global::<Theme>().get_accent());
+                ui.invoke_start_theme_wipe();
+                self.save_prefs();
+                return;
+            }
+        }
+        ui.global::<Theme>().set_palette_index(self.prefs.palette_index);
+        self.apply_theme_to_ui(ui);
+        self.save_prefs();
+    }
+
     pub fn apply_privacy_to_ui(&self, ui: &AppWindow) {
         let effective = self.auto_privacy.effective_privacy(self.prefs.privacy_mode);
         ui.global::<Theme>().set_privacy_mode(effective);
@@ -1250,8 +1317,57 @@ impl AppController {
         self.kasi_ui_cache.visible = self.prefs.kasi_visible;
         ui.set_kasi_visible(self.prefs.kasi_visible);
         ui.set_show_splash_screen(self.prefs.show_splash_screen);
+        ui.set_haptics_enabled(self.prefs.haptics_enabled);
         ui.set_sidebar_collapsed(self.prefs.sidebar_collapsed);
         self.refresh_settings_ui(ui);
+    }
+
+    pub fn set_login_error_feedback(&self, ui: &AppWindow, msg: impl Into<slint::SharedString>) {
+        let s: slint::SharedString = msg.into();
+        ui.set_login_error(s.clone());
+        if !s.is_empty() {
+            ui.set_login_error_nonce(ui.get_login_error_nonce().wrapping_add(1));
+            crate::platform::trigger_haptic(
+                crate::platform::HapticKind::Error,
+                self.prefs.haptics_enabled,
+            );
+        }
+    }
+
+    pub fn set_pin_error_feedback(&self, ui: &AppWindow, msg: impl Into<slint::SharedString>) {
+        let s: slint::SharedString = msg.into();
+        ui.set_pin_error(s.clone());
+        if !s.is_empty() {
+            ui.set_pin_error_nonce(ui.get_pin_error_nonce().wrapping_add(1));
+            crate::platform::trigger_haptic(
+                crate::platform::HapticKind::Error,
+                self.prefs.haptics_enabled,
+            );
+        }
+    }
+
+    pub fn set_form_error_feedback(&self, ui: &AppWindow, msg: impl Into<slint::SharedString>) {
+        let s: slint::SharedString = msg.into();
+        ui.set_form_error(s.clone());
+        if !s.is_empty() {
+            ui.set_form_error_nonce(ui.get_form_error_nonce().wrapping_add(1));
+            crate::platform::trigger_haptic(
+                crate::platform::HapticKind::Error,
+                self.prefs.haptics_enabled,
+            );
+        }
+    }
+
+    pub fn set_quickpay_error_feedback(&self, ui: &AppWindow, msg: impl Into<slint::SharedString>) {
+        let s: slint::SharedString = msg.into();
+        ui.set_quickpay_error(s.clone());
+        if !s.is_empty() {
+            ui.set_quickpay_error_nonce(ui.get_quickpay_error_nonce().wrapping_add(1));
+            crate::platform::trigger_haptic(
+                crate::platform::HapticKind::Error,
+                self.prefs.haptics_enabled,
+            );
+        }
     }
 
     pub fn sync_session_to_ui(&mut self, ui: &AppWindow) {
@@ -1342,25 +1458,60 @@ impl AppController {
         self.history_bulk_selection.retain_valid(&valid_trx_ids);
 
         let (saldo, masuk, keluar) = compute_totals(&self.ledger);
+        let prev_saldo = self.saldo_roll.target;
+        let prev_masuk = self.masuk_roll.target;
+        let prev_keluar = self.keluar_roll.target;
+        let reduced = ui.global::<Theme>().get_reduced_motion();
         if !self.ledger_availability.ledger_ready() {
             self.saldo_roll.set_immediate(0);
             self.masuk_roll.set_immediate(0);
             self.keluar_roll.set_immediate(0);
-        } else if roll_from_zero {
-            self.saldo_roll.roll_from_zero(saldo);
-            self.masuk_roll.roll_from_zero(masuk);
-            self.keluar_roll.roll_from_zero(-keluar);
+            self.saldo_roll.set_formatted_immediate("Rp 0");
+            self.masuk_roll.set_formatted_immediate("Rp 0");
+            self.keluar_roll.set_formatted_immediate("Rp 0");
+            ui.set_kpi_saldo_text("Rp 0".into());
+            ui.set_kpi_masuk_text("Rp 0".into());
+            ui.set_kpi_keluar_text("Rp 0".into());
         } else {
-            self.saldo_roll.roll_to(saldo);
-            self.masuk_roll.roll_to(masuk);
-            self.keluar_roll.roll_to(-keluar);
+            let saldo_txt = self.format_kpi_amount(saldo);
+            let masuk_txt = self.format_kpi_amount(masuk);
+            let keluar_txt = self.format_kpi_amount(-keluar);
+            if reduced {
+                self.saldo_roll.set_immediate(saldo);
+                self.masuk_roll.set_immediate(masuk);
+                self.keluar_roll.set_immediate(-keluar);
+                self.saldo_roll.set_formatted_immediate(&saldo_txt);
+                self.masuk_roll.set_formatted_immediate(&masuk_txt);
+                self.keluar_roll.set_formatted_immediate(&keluar_txt);
+            } else if roll_from_zero {
+                self.saldo_roll.roll_from_zero(saldo);
+                self.masuk_roll.roll_from_zero(masuk);
+                self.keluar_roll.roll_from_zero(-keluar);
+                self.saldo_roll.roll_formatted(&saldo_txt, true, true);
+                self.masuk_roll.roll_formatted(&masuk_txt, true, true);
+                self.keluar_roll.roll_formatted(&keluar_txt, true, true);
+            } else {
+                self.saldo_roll.roll_to(saldo);
+                self.masuk_roll.roll_to(masuk);
+                self.keluar_roll.roll_to(-keluar);
+                self.saldo_roll
+                    .roll_formatted(&saldo_txt, saldo >= prev_saldo, false);
+                self.masuk_roll
+                    .roll_formatted(&masuk_txt, masuk >= prev_masuk, false);
+                self.keluar_roll
+                    .roll_formatted(&keluar_txt, -keluar >= prev_keluar, false);
+            }
+            ui.set_kpi_saldo_text(saldo_txt.into());
+            ui.set_kpi_masuk_text(masuk_txt.into());
+            ui.set_kpi_keluar_text(keluar_txt.into());
         }
-        if self.saldo_roll.active || self.masuk_roll.active || self.keluar_roll.active {
+        self.sync_all_kpi_slots();
+        if self.saldo_roll.is_animating()
+            || self.masuk_roll.is_animating()
+            || self.keluar_roll.is_animating()
+        {
             crate::wake_ui_timer_on_main_thread();
         }
-        ui.set_kpi_saldo_text(self.format_kpi_amount(self.saldo_roll.current).into());
-        ui.set_kpi_masuk_text(self.format_kpi_amount(self.masuk_roll.current).into());
-        ui.set_kpi_keluar_text(self.format_kpi_amount(self.keluar_roll.current).into());
 
         self.sync_options_to_ui(ui);
         self.refresh_dues_ui(ui);
@@ -1382,13 +1533,14 @@ impl AppController {
     }
 
     pub fn refresh_dues_ui(&self, ui: &AppWindow) {
-        let payload = build_dues_view(
+        let payload = build_dues_view_with_compact(
             &self.ledger,
             self.dues_year,
             &self.dues_search,
             self.dues_filter_mode,
             &self.bulk_selection,
             Utc::now(),
+            self.prefs.compact_numbers,
         );
         let rows: Vec<DuesRowItem> = payload
             .rows
@@ -1431,7 +1583,14 @@ impl AppController {
         ui.set_dues_total_arrears_text(payload.total_arrears_text.into());
         ui.set_dues_skipped_note(payload.skipped_note.into());
         ui.set_monthly_fee_text(
-            format!("{}/bln", format_rupiah(self.ledger.effective_monthly_fee())).into(),
+            format!(
+                "{}/bln",
+                format_rp_mode(
+                    self.ledger.effective_monthly_fee(),
+                    self.prefs.compact_numbers
+                )
+            )
+            .into(),
         );
         ui.set_bulk_selected_count(self.bulk_selection.len() as i32);
         self.dues_rows_model.set_vec(rows);
@@ -1454,8 +1613,12 @@ impl AppController {
     }
 
     pub fn refresh_priority_members_ui(&self, ui: &AppWindow) {
-        let items: Vec<PriorityMemberItem> =
-            build_priority_members(&self.ledger, self.dues_year, Utc::now())
+        let items: Vec<PriorityMemberItem> = build_priority_members_with_compact(
+            &self.ledger,
+            self.dues_year,
+            Utc::now(),
+            self.prefs.compact_numbers,
+        )
                 .into_iter()
                 .map(|p| PriorityMemberItem {
                     member_id: p.member_id.into(),
@@ -1567,6 +1730,11 @@ impl AppController {
         if let Some(flag) = self.google_login_cancel.take() {
             flag.store(true, Ordering::SeqCst);
         }
+        self.master_in_flight = 0;
+        self.super_admin_fetch_in_flight = 0;
+        ui.set_master_busy(false);
+        ui.set_super_admin_loading(false);
+        ui.set_attachment_busy(false);
         ui.set_audit_category_filter(0);
         ui.set_mem_unpaid_months(0);
         ui.set_liquid_save_state(0);
@@ -1909,7 +2077,7 @@ impl AppController {
         ui.set_quickpay_total_text(format_rupiah(total).into());
         if sync_nominal {
             ui.set_quickpay_nominal(if total > 0 {
-                total.to_string().into()
+                format_digits_with_dots(&total.to_string()).into()
             } else {
                 String::new().into()
             });
@@ -1918,12 +2086,13 @@ impl AppController {
     }
 
     pub fn refresh_history_ui(&mut self, ui: &AppWindow) {
-        let (raw, items) = filter_history(
+        let (raw, items) = filter_history_with_compact(
             &self.ledger,
             &self.history_search,
             self.history_flow_filter,
             &self.history_category_filter,
             &self.history_month_filter,
+            self.prefs.compact_numbers,
         );
         self.filtered_trx = raw;
         let visible_ids: HashSet<String> = self
@@ -1977,7 +2146,12 @@ impl AppController {
     }
 
     pub fn refresh_stats_ui(&self, ui: &AppWindow) {
-        let payload = build_stats_view(&self.ledger, self.stats_year, Utc::now());
+        let payload = build_stats_view_with_compact(
+            &self.ledger,
+            self.stats_year,
+            Utc::now(),
+            self.prefs.compact_numbers,
+        );
         let bars: Vec<StatsBarItem> = payload
             .bars
             .into_iter()
@@ -2013,7 +2187,11 @@ impl AppController {
     }
 
     pub fn refresh_cash_report_ui(&self, ui: &AppWindow) {
-        let payload = build_cash_report_view(&self.ledger, &self.report_month_key);
+        let payload = build_cash_report_view_with_compact(
+            &self.ledger,
+            &self.report_month_key,
+            self.prefs.compact_numbers,
+        );
         let rows: Vec<CashReportRowItem> = payload
             .rows
             .into_iter()
@@ -2222,7 +2400,13 @@ impl AppController {
     pub fn populate_member_inspector(&mut self, ui: &AppWindow, member_id: &str) -> bool {
         let now = Utc::now();
         let Some((name, wa, lifetime, paid_year, arrears, unpaid_months)) =
-            member_summary_payload(&self.ledger, member_id, self.dues_year, now)
+            member_summary_payload_with_compact(
+                &self.ledger,
+                member_id,
+                self.dues_year,
+                now,
+                self.prefs.compact_numbers,
+            )
         else {
             return false;
         };
@@ -2240,8 +2424,12 @@ impl AppController {
                     is_future_or_skipped: c.is_future_or_skipped,
                 })
                 .collect();
-        let mem_transactions: Vec<MemberTrxItem> =
-            build_member_transactions(&self.ledger, member_id, 8)
+        let mem_transactions: Vec<MemberTrxItem> = build_member_transactions_with_compact(
+            &self.ledger,
+            member_id,
+            8,
+            self.prefs.compact_numbers,
+        )
                 .into_iter()
                 .map(|t| MemberTrxItem {
                     id_transaksi: t.id_transaksi.into(),
@@ -2296,6 +2484,7 @@ impl AppController {
                 MasterMemberItem {
                     id: a.id_anggota.clone().into(),
                     nama: a.nama_anggota.clone().into(),
+                    initials: member_initials(&a.nama_anggota).into(),
                     nomor_wa: a.nomor_wa.clone().into(),
                     wa_display: wa_display.into(),
                     status_aktif: a.status_aktif.clone().into(),
@@ -2325,8 +2514,12 @@ impl AppController {
             .collect();
         ui.set_master_categories(ModelRc::new(VecModel::from(cats)));
 
-        ui.set_master_monthly_fee_input(self.ledger.effective_monthly_fee().to_string().into());
+        let fee_formatted =
+            format_digits_with_dots(&self.ledger.effective_monthly_fee().to_string());
+        ui.set_master_monthly_fee_input(fee_formatted.clone().into());
+        ui.set_master_saved_monthly_fee(fee_formatted.into());
         ui.set_master_kas_start_input(self.ledger.kas_start.clone().into());
+        ui.set_master_saved_kas_start(self.ledger.kas_start.clone().into());
         let skipped: Vec<SkippedMonthItem> = self
             .ledger
             .skipped_months
@@ -2346,11 +2539,19 @@ impl AppController {
             ui.set_master_pay_number(pa.number.clone().into());
             ui.set_master_pay_holder(pa.holder.clone().into());
             ui.set_master_pay_whatsapp(pa.whatsapp.clone().into());
+            ui.set_master_saved_pay_bank(pa.bank.clone().into());
+            ui.set_master_saved_pay_number(pa.number.clone().into());
+            ui.set_master_saved_pay_holder(pa.holder.clone().into());
+            ui.set_master_saved_pay_whatsapp(pa.whatsapp.clone().into());
         } else {
             ui.set_master_pay_bank("".into());
             ui.set_master_pay_number("".into());
             ui.set_master_pay_holder("".into());
             ui.set_master_pay_whatsapp("".into());
+            ui.set_master_saved_pay_bank("".into());
+            ui.set_master_saved_pay_number("".into());
+            ui.set_master_saved_pay_holder("".into());
+            ui.set_master_saved_pay_whatsapp("".into());
         }
 
         self.refresh_group_admin_ui(ui);
@@ -2596,6 +2797,47 @@ impl AppController {
     }
 }
 
+pub fn sync_odo_slots_to_ui(model: &VecModel<OdoSlot>, roll: &KpiRollState) {
+    let target_len = roll.slots.len();
+    let current_len = model.row_count();
+    let mut glyph_buf = [0u8; 4];
+
+    for (i, s) in roll.slots.iter().enumerate() {
+        let glyph_str: &str = s.glyph.encode_utf8(&mut glyph_buf);
+        if i < current_len {
+            let needs_update = if let Some(existing) = model.row_data(i) {
+                existing.glyph.as_str() != glyph_str
+                    || existing.is_digit != s.is_digit
+                    || (existing.digit_pos - s.current_pos).abs() > 0.002
+            } else {
+                true
+            };
+            if needs_update {
+                model.set_row_data(
+                    i,
+                    OdoSlot {
+                        glyph: glyph_str.into(),
+                        is_digit: s.is_digit,
+                        digit_pos: s.current_pos,
+                    },
+                );
+            }
+        } else {
+            model.push(OdoSlot {
+                glyph: glyph_str.into(),
+                is_digit: s.is_digit,
+                digit_pos: s.current_pos,
+            });
+        }
+    }
+
+    let mut len = model.row_count();
+    while len > target_len {
+        len -= 1;
+        model.remove(len);
+    }
+}
+
 pub fn sync_toasts_to_ui(model: &VecModel<ToastItem>, queue: &ToastQueue) {
     let target_len = queue.items.len();
     let current_len = model.row_count();
@@ -2605,6 +2847,8 @@ pub fn sync_toasts_to_ui(model: &VecModel<ToastItem>, queue: &ToastQueue) {
 
     for (i, t) in queue.items.iter().enumerate() {
         let progress = t.progress();
+        let enter_progress = t.enter_progress();
+        let exit_progress = t.exit_progress();
         if i < current_len {
             let needs_update = if let Some(mut existing) = model.row_data(i) {
                 let meta_changed = existing.id != t.id
@@ -2621,9 +2865,19 @@ pub fn sync_toasts_to_ui(model: &VecModel<ToastItem>, queue: &ToastQueue) {
                     existing.progress = progress;
                     existing.action_label = t.action_label.as_str().into();
                     existing.visible = true;
+                    existing.enter_progress = enter_progress;
+                    existing.exiting = t.exiting;
+                    existing.exit_progress = exit_progress;
                     Some(existing)
-                } else if (existing.progress - progress).abs() > 0.004 {
+                } else if existing.exiting != t.exiting
+                    || (existing.progress - progress).abs() > 0.004
+                    || (existing.enter_progress - enter_progress).abs() > 0.004
+                    || (existing.exit_progress - exit_progress).abs() > 0.004
+                {
                     existing.progress = progress;
+                    existing.enter_progress = enter_progress;
+                    existing.exiting = t.exiting;
+                    existing.exit_progress = exit_progress;
                     Some(existing)
                 } else {
                     None
@@ -2643,6 +2897,9 @@ pub fn sync_toasts_to_ui(model: &VecModel<ToastItem>, queue: &ToastQueue) {
                 progress,
                 action_label: t.action_label.as_str().into(),
                 visible: true,
+                enter_progress,
+                exiting: t.exiting,
+                exit_progress,
             });
         }
     }
@@ -2810,6 +3067,7 @@ impl AppController {
                         .is_some_and(|f| !f.load(Ordering::SeqCst))
             }
             UiEvent::MutationDelivered { .. }
+            | UiEvent::BulkDeleteProgress { .. }
             | UiEvent::BulkTransactionsDeleted { .. }
             | UiEvent::SnapshotExported { .. }
             | UiEvent::SnapshotRestored { .. } => self.can_write(),
@@ -3026,7 +3284,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     .push_toast(ui, 1, "PIN benar", "Grup berhasil dibuka.", "");
             } else {
                 ctrl.borrow_mut().clear_medallion(ui);
-                ui.set_pin_error(message.into());
+                ctrl.borrow().set_pin_error_feedback(ui, message);
             }
         }
         UiEvent::GoogleLoginExchanging { .. } => {
@@ -3063,20 +3321,21 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                 }
                 if c.client.is_super_admin() {
                     drop(c);
-                    spawn_fetch_group_admin_list(ctrl);
-                    spawn_fetch_super_admins(ctrl);
+                    spawn_fetch_group_admin_list(ctrl, ui);
+                    spawn_fetch_super_admins(ctrl, ui);
                 }
             } else {
                 ctrl.borrow_mut().clear_medallion(ui);
-                ui.set_login_error(message.into());
+                ctrl.borrow().set_login_error_feedback(ui, message);
             }
         }
         UiEvent::MutationDelivered {
             group_id,
             epoch_val,
             success_title,
-            medallion_tone: _,
+            medallion_tone,
             is_edit,
+            is_master,
             mut payload,
             delivery,
         } => {
@@ -3084,6 +3343,10 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             let is_delete_trx = payload["action"].as_str() == Some("hapusTransaksi");
             {
                 let mut c = ctrl.borrow_mut();
+                if is_master {
+                    c.master_in_flight = c.master_in_flight.saturating_sub(1);
+                    ui.set_master_busy(c.master_in_flight > 0);
+                }
                 if is_stale_group_event(
                     &c.active_group_id,
                     c.group_epoch.load(Ordering::SeqCst),
@@ -3182,7 +3445,18 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                             c.kasi.trigger_dues_settled();
                             c.settle_medallion(ui, success_title, None);
                             should_refetch = true;
-                            c.push_toast(ui, 1, success_title, "Data disinkronkan ke server.", "");
+                            let toast_kind = match medallion_tone {
+                                1 => 4,
+                                2 => 5,
+                                _ => 1,
+                            };
+                            c.push_toast(
+                                ui,
+                                toast_kind,
+                                success_title,
+                                "Data disinkronkan ke server.",
+                                "",
+                            );
                         } else {
                             c.clear_medallion(ui);
                             let msg = body["message"]
@@ -3195,14 +3469,14 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                             c.reopen_modal_on_error = 0;
                             if reopen == 1 {
                                 ui.set_composer_modal_open(true);
-                                ui.set_form_error(msg.clone().into());
+                                c.set_form_error_feedback(ui, msg.clone());
                             } else if reopen == 2 {
                                 ui.set_quickpay_open(true);
-                                ui.set_quickpay_error(msg.clone().into());
+                                c.set_quickpay_error_feedback(ui, msg.clone());
                             } else {
-                                ui.set_form_error(msg.clone().into());
+                                c.set_form_error_feedback(ui, msg.clone());
                                 if ui.get_quickpay_open() {
-                                    ui.set_quickpay_error(msg.clone().into());
+                                    c.set_quickpay_error_feedback(ui, msg.clone());
                                 }
                             }
                             c.push_toast(ui, 3, "Gagal menyimpan", &msg, "");
@@ -3217,10 +3491,10 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                         let err_msg = "Koneksi gagal. Perubahan belum terkirim.";
                         if reopen == 1 {
                             ui.set_composer_modal_open(true);
-                            ui.set_form_error(err_msg.into());
+                            c.set_form_error_feedback(ui, err_msg);
                         } else if reopen == 2 {
                             ui.set_quickpay_open(true);
-                            ui.set_quickpay_error(err_msg.into());
+                            c.set_quickpay_error_feedback(ui, err_msg);
                         }
                         c.push_toast(ui, 3, "Koneksi gagal", "Perubahan belum terkirim.", "");
                     }
@@ -3232,14 +3506,14 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                         c.reopen_modal_on_error = 0;
                         if reopen == 1 {
                             ui.set_composer_modal_open(true);
-                            ui.set_form_error(e.clone().into());
+                            c.set_form_error_feedback(ui, e.clone());
                         } else if reopen == 2 {
                             ui.set_quickpay_open(true);
-                            ui.set_quickpay_error(e.clone().into());
+                            c.set_quickpay_error_feedback(ui, e.clone());
                         } else {
-                            ui.set_form_error(e.clone().into());
+                            c.set_form_error_feedback(ui, e.clone());
                             if ui.get_quickpay_open() {
-                                ui.set_quickpay_error(e.clone().into());
+                                c.set_quickpay_error_feedback(ui, e.clone());
                             }
                         }
                         c.push_toast(ui, 3, "Gagal menyimpan", &e, "");
@@ -3256,6 +3530,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             epoch_val,
             res,
         } => {
+            ui.set_attachment_busy(false);
             {
                 let c = ctrl.borrow();
                 if is_stale_group_event(
@@ -3277,6 +3552,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             }
         }
         UiEvent::AttachmentDownloaded { res, .. } => {
+            ui.set_attachment_busy(false);
             if let Some(att) = res.data.filter(|_| res.status) {
                 match save_bytes_dialog(&att.name, "Lampiran", "bin", &att.bytes) {
                     Ok(Some(path)) => {
@@ -3300,6 +3576,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             epoch_val,
             res,
         } => {
+            ui.set_attachment_busy(false);
             {
                 let c = ctrl.borrow();
                 if is_stale_group_event(
@@ -3313,7 +3590,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             }
             if res.status {
                 ctrl.borrow_mut()
-                    .push_toast(ui, 1, "Bukti dihapus", &res.message, "");
+                    .push_toast(ui, 5, "Bukti dihapus", &res.message, "");
                 ui.set_rec_has_preview_image(false);
                 ui.set_rec_attachment_image(slint::Image::default());
                 ui.set_attachment_lightbox_open(false);
@@ -3361,11 +3638,32 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             ui.set_rec_attachment_image(slint::Image::default());
             ui.set_attachment_lightbox_open(false);
         }
+        UiEvent::BulkDeleteProgress {
+            group_id,
+            epoch_val,
+            done,
+            total,
+        } => {
+            let mut c = ctrl.borrow_mut();
+            if is_stale_group_event(
+                &c.active_group_id,
+                c.group_epoch.load(Ordering::SeqCst),
+                &group_id,
+                epoch_val,
+            ) {
+                return;
+            }
+            if c.medallion_stage == 1 {
+                c.medallion_ms = 0.0;
+                ui.set_medallion_sub(format!("{done} / {total} transaksi diproses...").into());
+            }
+        }
         UiEvent::BulkTransactionsDeleted {
             unauthorized: _,
             group_id,
             epoch_val,
             deleted_ids,
+            not_found_ids,
             queued_ids,
             failed_count,
         } => {
@@ -3382,20 +3680,23 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                 }
                 c.history_bulk_deleting = false;
                 let offline_count = queued_ids.len();
-                if !deleted_ids.is_empty() || offline_count > 0 {
-                    let deleted_set: HashSet<&str> =
-                        deleted_ids.iter().map(String::as_str).collect();
-                    for id in &deleted_ids {
+                let not_found_count = not_found_ids.len();
+                if !deleted_ids.is_empty() || not_found_count > 0 || offline_count > 0 {
+                    let mut removed_ids = deleted_ids.clone();
+                    removed_ids.extend(not_found_ids.iter().cloned());
+                    let removed_set: HashSet<&str> =
+                        removed_ids.iter().map(String::as_str).collect();
+                    if !removed_ids.is_empty() {
                         c.acknowledged.push((
-                            build_delete_transaction(id),
+                            build_delete_bulk_transactions(&removed_ids),
                             Value::Null,
                             String::new(),
                         ));
                     }
-                    for id in deleted_ids.iter().chain(&queued_ids) {
+                    for id in removed_ids.iter().chain(&queued_ids) {
                         c.history_bulk_selection.set(id, false);
                     }
-                    if deleted_set.contains(c.selected_trx_id.as_str())
+                    if removed_set.contains(c.selected_trx_id.as_str())
                         || queued_ids.contains(&c.selected_trx_id)
                     {
                         c.selected_trx_id.clear();
@@ -3414,20 +3715,23 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     }
                     c.reconcile(ui, false);
                     c.kasi.trigger_dues_settled();
-                    if !deleted_ids.is_empty() {
+                    if !removed_ids.is_empty() {
                         should_refetch = true;
                     }
                 }
                 let deleted_count = deleted_ids.len();
-                if failed_count > 0 && deleted_count + offline_count > 0 {
+                if failed_count > 0 && deleted_count + offline_count + not_found_count > 0 {
                     c.clear_medallion(ui);
-                    c.push_toast(
-                        ui,
-                        2,
-                        "Hapus massal sebagian",
-                        &format!("{deleted_count} dihapus, {offline_count} tertunda, {failed_count} gagal."),
-                        "",
-                    );
+                    let msg = if not_found_count > 0 {
+                        format!(
+                            "{deleted_count} dihapus, {not_found_count} tidak ditemukan, {offline_count} tertunda, {failed_count} gagal."
+                        )
+                    } else {
+                        format!(
+                            "{deleted_count} dihapus, {offline_count} tertunda, {failed_count} gagal."
+                        )
+                    };
+                    c.push_toast(ui, 2, "Hapus massal sebagian", &msg, "");
                 } else if failed_count > 0 {
                     c.clear_medallion(ui);
                     c.push_toast(
@@ -3443,12 +3747,30 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                         "Hapus Massal (Offline)",
                         Some(&format!("{offline_count} transaksi masuk antrean lokal")),
                     );
+                    let msg = if not_found_count > 0 {
+                        format!(
+                            "{deleted_count} dihapus, {not_found_count} tidak ditemukan, {offline_count} masuk antrean hapus lokal."
+                        )
+                    } else {
+                        format!(
+                            "{deleted_count} dihapus, {offline_count} masuk antrean hapus lokal."
+                        )
+                    };
+                    c.push_toast(ui, 2, "Hapus Massal (Offline)", &msg, "");
+                } else if deleted_count > 0 && not_found_count > 0 {
+                    c.settle_medallion(
+                        ui,
+                        "Transaksi Dihapus",
+                        Some(&format!(
+                            "{deleted_count} dihapus, {not_found_count} sudah tidak ada"
+                        )),
+                    );
                     c.push_toast(
                         ui,
-                        2,
-                        "Hapus Massal (Offline)",
+                        5,
+                        "Transaksi Dihapus",
                         &format!(
-                            "{deleted_count} dihapus, {offline_count} masuk antrean hapus lokal."
+                            "{deleted_count} transaksi dihapus permanen ({not_found_count} sudah tidak ditemukan di server)."
                         ),
                         "",
                     );
@@ -3460,9 +3782,18 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     );
                     c.push_toast(
                         ui,
-                        1,
+                        5,
                         "Transaksi Dihapus",
                         &format!("{deleted_count} transaksi berhasil dihapus secara permanen."),
+                        "",
+                    );
+                } else if not_found_count > 0 {
+                    c.clear_medallion(ui);
+                    c.push_toast(
+                        ui,
+                        0,
+                        "Transaksi tidak ditemukan",
+                        &format!("{not_found_count} transaksi sudah dihapus sebelumnya."),
                         "",
                     );
                 } else {
@@ -3484,6 +3815,9 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             if !online {
                 let state = c.ledger_availability.fetch_failed();
                 c.set_availability(ui, state);
+                return;
+            }
+            if c.history_bulk_deleting {
                 return;
             }
             let refresh = has_update
@@ -3558,6 +3892,8 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
         }
         UiEvent::SuperAdminsFetched { res } => {
             let mut c = ctrl.borrow_mut();
+            c.super_admin_fetch_in_flight = c.super_admin_fetch_in_flight.saturating_sub(1);
+            ui.set_super_admin_loading(c.super_admin_fetch_in_flight > 0);
             if res.status {
                 c.super_admins = res.data.unwrap_or_default();
                 c.refresh_super_admins_ui(ui);
@@ -3566,11 +3902,16 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             }
         }
         UiEvent::SuperAdminMutated { res } => {
+            {
+                let mut c = ctrl.borrow_mut();
+                c.master_in_flight = c.master_in_flight.saturating_sub(1);
+                ui.set_master_busy(c.master_in_flight > 0);
+            }
             if res.status {
                 ui.set_master_new_super_admin_email("".into());
                 ctrl.borrow_mut()
                     .push_toast(ui, 1, "Super admin diperbarui", &res.message, "");
-                spawn_fetch_super_admins(ctrl);
+                spawn_fetch_super_admins(ctrl, ui);
             } else {
                 ctrl.borrow_mut()
                     .push_toast(ui, 3, "Operasi super admin gagal", &res.message, "");
@@ -3578,6 +3919,8 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
         }
         UiEvent::GroupAdminListFetched { res } => {
             let mut c = ctrl.borrow_mut();
+            c.super_admin_fetch_in_flight = c.super_admin_fetch_in_flight.saturating_sub(1);
+            ui.set_super_admin_loading(c.super_admin_fetch_in_flight > 0);
             if res.status {
                 let list = res.data.unwrap_or_default();
                 c.group_admin_list = list.clone();
@@ -3595,13 +3938,19 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
             deleted_group_id,
             res,
         } => {
+            {
+                let mut c = ctrl.borrow_mut();
+                c.master_in_flight = c.master_in_flight.saturating_sub(1);
+                ui.set_master_busy(c.master_in_flight > 0);
+            }
             if res.status {
                 let reset_active = {
                     let mut c = ctrl.borrow_mut();
                     if deleted_group_id.is_some() {
                         c.settle_medallion(ui, "Grup Dihapus", None);
                     }
-                    c.push_toast(ui, 1, title, &res.message, "");
+                    let toast_kind = if deleted_group_id.is_some() { 5 } else { 1 };
+                    c.push_toast(ui, toast_kind, title, &res.message, "");
                     if let Some(del_gid) = deleted_group_id {
                         c.client.clear_cached_group_data(&del_gid);
                         if c.client
@@ -3635,7 +3984,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                         request_switch_group(ctrl, ui, &gid, true);
                     }
                 }
-                spawn_fetch_group_admin_list(ctrl);
+                spawn_fetch_group_admin_list(ctrl, ui);
             } else {
                 let mut c = ctrl.borrow_mut();
                 if deleted_group_id.is_some() {
@@ -3902,7 +4251,8 @@ pub fn spawn_verify_pin(ctrl: &SharedController, ui: &AppWindow, pin: String) {
         ui.set_pin_value(clean_pin.clone().into());
     }
     if clean_pin.len() < 4 {
-        ui.set_pin_error("Masukkan 4 digit angka PIN grup.".into());
+        ctrl.borrow()
+            .set_pin_error_feedback(ui, "Masukkan 4 digit angka PIN grup.");
         return;
     }
     let (gid, gname, rt, client, tx, seq) = {
@@ -3953,7 +4303,8 @@ pub fn handle_request_admin_login(
 ) {
     let trimmed_email = email.trim().to_owned();
     if password.is_empty() {
-        ui.set_login_error("Masukkan kata sandi pengurus.".into());
+        ctrl.borrow()
+            .set_login_error_feedback(ui, "Masukkan kata sandi pengurus.");
         return;
     }
     ui.set_login_error("".into());
@@ -4026,6 +4377,9 @@ pub fn handle_request_logout(ctrl: &SharedController, ui: &AppWindow) {
 }
 
 pub fn spawn_admin_login(ctrl: &SharedController, ui: &AppWindow, email: String, password: String) {
+    if ui.get_login_busy() || ui.get_login_google_busy() {
+        return;
+    }
     let (gid, gname, rt, client, tx, seq) = {
         let mut c = ctrl.borrow_mut();
         c.login_seq = c.login_seq.wrapping_add(1);
@@ -4182,6 +4536,36 @@ pub fn spawn_deliver_mutation(
     medallion_tone: i32,
     is_edit: bool,
 ) {
+    spawn_deliver_mutation_inner(ctrl, payload, success_title, medallion_tone, is_edit, false);
+}
+
+pub fn spawn_master_mutation(
+    ctrl: &SharedController,
+    ui: &AppWindow,
+    payload: serde_json::Value,
+    success_title: &'static str,
+    medallion_tone: i32,
+    is_edit: bool,
+) {
+    {
+        let mut c = ctrl.borrow_mut();
+        if !c.can_write() || c.master_in_flight > 0 || c.active_group_id.is_empty() {
+            return;
+        }
+        c.master_in_flight += 1;
+    }
+    ui.set_master_busy(true);
+    spawn_deliver_mutation_inner(ctrl, payload, success_title, medallion_tone, is_edit, true);
+}
+
+fn spawn_deliver_mutation_inner(
+    ctrl: &SharedController,
+    payload: serde_json::Value,
+    success_title: &'static str,
+    medallion_tone: i32,
+    is_edit: bool,
+    is_master: bool,
+) {
     if !ctrl.borrow().can_write() {
         return;
     }
@@ -4221,6 +4605,7 @@ pub fn spawn_deliver_mutation(
             success_title,
             medallion_tone,
             is_edit,
+            is_master,
             payload,
             delivery,
         });
@@ -4241,7 +4626,8 @@ pub fn handle_submit_composer(ctrl: &SharedController, ui: &AppWindow) {
         .parse()
         .unwrap_or(0);
     if nominal <= 0 {
-        ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+        ctrl.borrow()
+            .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
         return;
     }
     let ket = ui.get_form_keterangan().to_string();
@@ -4258,11 +4644,12 @@ pub fn handle_submit_composer(ctrl: &SharedController, ui: &AppWindow) {
             )
         };
         if ids.is_empty() {
-            ui.set_form_error("Pilih anggota di Matriks Iuran terlebih dahulu.".into());
+            ctrl.borrow()
+                .set_form_error_feedback(ui, "Pilih anggota di Matriks Iuran terlebih dahulu.");
             return;
         }
         if let Err(msg) = validate_bulk_transaction_count(ids.len()) {
-            ui.set_form_error(msg.into());
+            ctrl.borrow().set_form_error_feedback(ui, msg);
             return;
         }
         let count = ids.len();
@@ -4405,7 +4792,14 @@ pub fn handle_submit_composer(ctrl: &SharedController, ui: &AppWindow) {
                 clear_bulk_on_save: false,
             });
         }
-        open_confirm_dialog(ui, 0, confirm_title, confirm_msg, &detail, "Ya, Simpan");
+        open_confirm_dialog(
+            ui,
+            if medallion_tone == 1 { 3 } else { 0 },
+            confirm_title,
+            confirm_msg,
+            &detail,
+            "Ya, Simpan",
+        );
     }
 }
 
@@ -4456,7 +4850,7 @@ pub fn handle_begin_edit(ctrl: &SharedController, ui: &AppWindow) {
     ui.set_composer_edit_origin_id(trx.id_transaksi.clone().into());
     ui.set_form_is_bulk(false);
     ui.set_form_is_income(is_income);
-    ui.set_form_nominal(trx.nominal.to_string().into());
+    ui.set_form_nominal(format_digits_with_dots(&trx.nominal.to_string()).into());
     ui.set_form_keterangan(trx.keterangan.into());
     ui.set_form_bulan(bulan.into());
     ui.set_form_bulan_index(bulan_idx as i32);
@@ -4586,7 +4980,7 @@ pub fn handle_history_bulk_delete_requested(ctrl: &SharedController, ui: &AppWin
             "Tindakan ini akan menghapus permanen {count} transaksi terpilih dari buku kas. Tidak dapat dibatalkan."
         ),
         &format!("{count} transaksi terpilih"),
-        &format!("Ya, Hapus {count} Transaksi"),
+        &format!("Hapus ({count})"),
     );
 }
 
@@ -4615,18 +5009,39 @@ pub fn spawn_bulk_delete_transactions(ctrl: &SharedController, ids: Vec<String>)
         )
     };
     rt.spawn(async move {
+        let mut seen = HashSet::with_capacity(ids.len());
+        let mut clean_ids = Vec::with_capacity(ids.len());
+        for raw in ids {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && seen.insert(trimmed.to_owned()) {
+                clean_ids.push(trimmed.to_owned());
+            }
+        }
+        let total = clean_ids.len();
+        let mut processed = 0usize;
         let mut deleted_ids = Vec::new();
+        let mut not_found_ids: Vec<String> = Vec::new();
         let mut queued_ids = Vec::new();
         let mut failed_count = 0usize;
         let mut unauthorized = false;
-        for id in ids {
+        let mut fallback_remaining = Vec::new();
+
+        let chunks: Vec<&[String]> = clean_ids.chunks(MAX_BULK_DELETE_IDS).collect();
+        for (idx, chunk) in chunks.iter().enumerate() {
             if epoch.load(Ordering::SeqCst) != epoch_val || !tx.current(&client) {
                 break;
             }
-            let payload = build_delete_transaction(&id);
+            let payload = build_delete_bulk_transactions(chunk);
             match deliver_mutation(&client, &gid, payload).await {
                 Ok(d) if d.queued => {
-                    queued_ids.push(id);
+                    queued_ids.extend(chunk.iter().cloned());
+                    processed += chunk.len();
+                    tx.send(UiEvent::BulkDeleteProgress {
+                        group_id: gid.clone(),
+                        epoch_val,
+                        done: processed,
+                        total,
+                    });
                 }
                 Ok(d) if d.delivered => {
                     if d.unauthorized() {
@@ -4639,21 +5054,175 @@ pub fn spawn_bulk_delete_transactions(ctrl: &SharedController, ids: Vec<String>)
                         .and_then(|v| v["status"].as_bool())
                         .unwrap_or(false);
                     if ok {
-                        deleted_ids.push(id);
+                        if let Some(arr) = d
+                            .response
+                            .as_ref()
+                            .and_then(|v| v["data"]["deletedIds"].as_array())
+                        {
+                            deleted_ids.extend(
+                                arr.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned),
+                            );
+                        } else {
+                            deleted_ids.extend(chunk.iter().cloned());
+                        }
+                        if let Some(arr) = d
+                            .response
+                            .as_ref()
+                            .and_then(|v| v["data"]["notFoundIds"].as_array())
+                        {
+                            not_found_ids.extend(
+                                arr.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(str::trim)
+                                    .filter(|s| !s.is_empty())
+                                    .map(str::to_owned),
+                            );
+                        }
+                        processed += chunk.len();
+                        tx.send(UiEvent::BulkDeleteProgress {
+                            group_id: gid.clone(),
+                            epoch_val,
+                            done: processed,
+                            total,
+                        });
                     } else {
-                        failed_count += 1;
+                        let msg = d
+                            .response
+                            .as_ref()
+                            .and_then(|v| v["message"].as_str())
+                            .unwrap_or("");
+                        if msg.contains("Aksi tidak dikenal") {
+                            for rem_chunk in &chunks[idx..] {
+                                fallback_remaining.extend(rem_chunk.iter().cloned());
+                            }
+                            break;
+                        }
+                        failed_count += chunk.len();
+                        processed += chunk.len();
+                        tx.send(UiEvent::BulkDeleteProgress {
+                            group_id: gid.clone(),
+                            epoch_val,
+                            done: processed,
+                            total,
+                        });
                     }
                 }
                 _ => {
-                    failed_count += 1;
+                    failed_count += chunk.len();
+                    processed += chunk.len();
+                    tx.send(UiEvent::BulkDeleteProgress {
+                        group_id: gid.clone(),
+                        epoch_val,
+                        done: processed,
+                        total,
+                    });
                 }
             }
         }
+
+        if !fallback_remaining.is_empty() && !unauthorized {
+            let sem = Arc::new(tokio::sync::Semaphore::new(5));
+            let unauth_flag = Arc::new(AtomicBool::new(false));
+            let mut join_set = tokio::task::JoinSet::new();
+
+            for id in fallback_remaining {
+                if unauth_flag.load(Ordering::SeqCst)
+                    || epoch.load(Ordering::SeqCst) != epoch_val
+                    || !tx.current(&client)
+                {
+                    break;
+                }
+                let sem = sem.clone();
+                let client = client.clone();
+                let gid = gid.clone();
+                let epoch = epoch.clone();
+                let unauth_flag = unauth_flag.clone();
+                let tx_check = tx.clone();
+                join_set.spawn(async move {
+                    let Ok(_permit) = sem.acquire_owned().await else {
+                        return (id, None);
+                    };
+                    if unauth_flag.load(Ordering::SeqCst)
+                        || epoch.load(Ordering::SeqCst) != epoch_val
+                        || !tx_check.current(&client)
+                    {
+                        return (id, None);
+                    }
+                    let payload = build_delete_transaction(&id);
+                    let res = deliver_mutation(&client, &gid, payload).await;
+                    if let Ok(ref d) = res {
+                        if d.unauthorized() {
+                            unauth_flag.store(true, Ordering::SeqCst);
+                        }
+                    }
+                    (id, Some(res))
+                });
+            }
+
+            while let Some(joined) = join_set.join_next().await {
+                if unauth_flag.load(Ordering::SeqCst) {
+                    unauthorized = true;
+                }
+                let Ok((id, maybe_res)) = joined else {
+                    failed_count += 1;
+                    processed += 1;
+                    tx.send(UiEvent::BulkDeleteProgress {
+                        group_id: gid.clone(),
+                        epoch_val,
+                        done: processed,
+                        total,
+                    });
+                    continue;
+                };
+                let Some(res) = maybe_res else {
+                    continue;
+                };
+                match res {
+                    Ok(d) if d.queued => {
+                        queued_ids.push(id);
+                    }
+                    Ok(d) if d.delivered => {
+                        if d.unauthorized() {
+                            unauthorized = true;
+                            unauth_flag.store(true, Ordering::SeqCst);
+                            join_set.abort_all();
+                            break;
+                        }
+                        let ok = d
+                            .response
+                            .as_ref()
+                            .and_then(|v| v["status"].as_bool())
+                            .unwrap_or(false);
+                        if ok {
+                            deleted_ids.push(id);
+                        } else {
+                            failed_count += 1;
+                        }
+                    }
+                    _ => {
+                        failed_count += 1;
+                    }
+                }
+                processed += 1;
+                tx.send(UiEvent::BulkDeleteProgress {
+                    group_id: gid.clone(),
+                    epoch_val,
+                    done: processed,
+                    total,
+                });
+            }
+        }
+
         tx.send(UiEvent::BulkTransactionsDeleted {
             unauthorized,
             group_id: gid,
             epoch_val,
             deleted_ids,
+            not_found_ids,
             queued_ids,
             failed_count,
         });
@@ -4773,7 +5342,7 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
             ) {
                 ctrl.borrow_mut().push_toast(
                     ui,
-                    1,
+                    5,
                     "Antrean dihapus",
                     "Item dihapus dari antrean lokal.",
                     "",
@@ -4781,7 +5350,7 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
             }
         }
         PendingConfirm::DeleteAttachment { trx_id, .. } => {
-            spawn_delete_attachment_for(ctrl, trx_id);
+            spawn_delete_attachment_for(ctrl, ui, trx_id);
         }
         PendingConfirm::DeleteTransaction { id: del_id, .. } => {
             if !del_id.is_empty() {
@@ -4847,7 +5416,7 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
                 }
             }
             let payload = build_delete_member_dual_id(&id);
-            spawn_deliver_mutation(ctrl, payload, "Anggota Dihapus", 2, false);
+            spawn_master_mutation(ctrl, ui, payload, "Anggota Dihapus", 2, false);
         }
         PendingConfirm::ToggleMemberStatus {
             id, next_status, ..
@@ -4866,7 +5435,7 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
                 }
             }
             let payload = build_update_member_status(&id, &next_status, None, None);
-            spawn_deliver_mutation(ctrl, payload, "Status Anggota Diperbarui", 0, false);
+            spawn_master_mutation(ctrl, ui, payload, "Status Anggota Diperbarui", 0, false);
         }
         PendingConfirm::DeleteCategory { id, .. } => {
             {
@@ -4883,15 +5452,15 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
                 }
             }
             let payload = build_delete_category_dual_id(&id);
-            spawn_deliver_mutation(ctrl, payload, "Kategori Dihapus", 2, false);
+            spawn_master_mutation(ctrl, ui, payload, "Kategori Dihapus", 2, false);
         }
         PendingConfirm::DeleteGroup { id, name } => {
             ctrl.borrow_mut()
                 .start_medallion(ui, 2, "Menghapus Grup…", "", &name);
-            spawn_group_admin_remove(ctrl, id);
+            spawn_group_admin_remove(ctrl, ui, id);
         }
         PendingConfirm::RevokeSuperAdmin { email } => {
-            spawn_remove_super_admin(ctrl, email);
+            spawn_remove_super_admin(ctrl, ui, email);
         }
         PendingConfirm::RestoreSnapshotStep1 {
             group_id,
@@ -4939,7 +5508,7 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
 }
 
 pub fn spawn_upload_attachment(ctrl: &SharedController, ui: &AppWindow) {
-    if !ctrl.borrow().can_write() {
+    if ui.get_attachment_busy() || !ctrl.borrow().can_write() {
         return;
     }
     let (gid, epoch_val, trx_id, rt, client, tx) = {
@@ -4965,6 +5534,7 @@ pub fn spawn_upload_attachment(ctrl: &SharedController, ui: &AppWindow) {
             return;
         }
     };
+    ui.set_attachment_busy(true);
     rt.spawn(async move {
         if !tx.current(&client) {
             return;
@@ -4980,8 +5550,8 @@ pub fn spawn_upload_attachment(ctrl: &SharedController, ui: &AppWindow) {
     });
 }
 
-pub fn spawn_download_attachment(ctrl: &SharedController) {
-    if !ctrl.borrow().ledger_ready() {
+pub fn spawn_download_attachment(ctrl: &SharedController, ui: &AppWindow) {
+    if ui.get_attachment_busy() || !ctrl.borrow().ledger_ready() {
         return;
     }
     let (gid, trx_id, rt, client, tx) = {
@@ -4997,6 +5567,7 @@ pub fn spawn_download_attachment(ctrl: &SharedController) {
     if gid.is_empty() || trx_id.is_empty() {
         return;
     }
+    ui.set_attachment_busy(true);
     rt.spawn(async move {
         if !tx.current(&client) {
             return;
@@ -5041,13 +5612,13 @@ pub fn handle_request_delete_attachment(ctrl: &SharedController, ui: &AppWindow)
     );
 }
 
-pub fn spawn_delete_attachment(ctrl: &SharedController) {
+pub fn spawn_delete_attachment(ctrl: &SharedController, ui: &AppWindow) {
     let trx_id = ctrl.borrow().selected_trx_id.clone();
-    spawn_delete_attachment_for(ctrl, trx_id);
+    spawn_delete_attachment_for(ctrl, ui, trx_id);
 }
 
-pub fn spawn_delete_attachment_for(ctrl: &SharedController, trx_id: String) {
-    if !ctrl.borrow().can_write() {
+pub fn spawn_delete_attachment_for(ctrl: &SharedController, ui: &AppWindow, trx_id: String) {
+    if ui.get_attachment_busy() || !ctrl.borrow().can_write() {
         return;
     }
     let (gid, epoch_val, rt, client, tx) = {
@@ -5063,6 +5634,7 @@ pub fn spawn_delete_attachment_for(ctrl: &SharedController, trx_id: String) {
     if gid.is_empty() || trx_id.is_empty() {
         return;
     }
+    ui.set_attachment_busy(true);
     rt.spawn(async move {
         if !tx.current(&client) {
             return;
@@ -5121,7 +5693,12 @@ pub fn handle_export_history_csv(ctrl: &SharedController, ui: &AppWindow) {
         Utc::now().format("%Y%m%d")
     );
     match save_text_dialog(&name, "CSV", "csv", &csv) {
-        Ok(Some(path)) => ctrl.borrow_mut().push_file_toast(ui, "CSV tersimpan", path),
+        Ok(Some(path)) => {
+            ui.set_export_history_csv_done_nonce(
+                ui.get_export_history_csv_done_nonce().wrapping_add(1),
+            );
+            ctrl.borrow_mut().push_file_toast(ui, "CSV tersimpan", path);
+        }
         Ok(None) => {}
         Err(e) => {
             ctrl.borrow_mut().push_toast(ui, 3, "Ekspor gagal", &e, "");
@@ -5145,6 +5722,9 @@ pub fn handle_export_report_csv(ctrl: &SharedController, ui: &AppWindow) {
             let name = format!("Laporan_Kas_{mk}.csv");
             match save_text_dialog(&name, "CSV", "csv", &csv) {
                 Ok(Some(path)) => {
+                    ui.set_export_report_csv_done_nonce(
+                        ui.get_export_report_csv_done_nonce().wrapping_add(1),
+                    );
                     ctrl.borrow_mut()
                         .push_file_toast(ui, "Laporan CSV tersimpan", path);
                 }
@@ -5175,6 +5755,9 @@ pub fn handle_print_report_html(ctrl: &SharedController, ui: &AppWindow) {
     match result {
         Ok((html, mk)) => match open_print_html(&html, &format!("LaporanKas_{mk}")) {
             Ok(_) => {
+                ui.set_print_report_html_done_nonce(
+                    ui.get_print_report_html_done_nonce().wrapping_add(1),
+                );
                 ctrl.borrow_mut().push_toast(
                     ui,
                     1,
@@ -5206,6 +5789,7 @@ pub fn handle_print_annual_recap(ctrl: &SharedController, ui: &AppWindow) {
     };
     match open_print_html(&html, &format!("RekapIuran_{year}")) {
         Ok(_) => {
+            ui.set_print_recap_done_nonce(ui.get_print_recap_done_nonce().wrapping_add(1));
             ctrl.borrow_mut().push_toast(
                 ui,
                 1,
@@ -5425,11 +6009,10 @@ pub fn handle_palette_select(ctrl: &SharedController, ui: &AppWindow, id: &str) 
         c.apply_privacy_to_ui(ui);
         c.refresh_palette_ui(ui);
     } else if id == "action:dark" {
-        let mut c = ctrl.borrow_mut();
-        let next_dark = !c.effective_dark_mode();
-        c.prefs.theme_mode = if next_dark { 1 } else { 0 };
-        c.apply_theme_to_ui(ui);
-        c.save_prefs();
+        ctrl.borrow_mut().apply_theme_with_wipe(ui, |c| {
+            let next_dark = !c.effective_dark_mode();
+            c.prefs.theme_mode = if next_dark { 1 } else { 0 };
+        });
     } else if id == "action:login" {
         ui.set_login_error("".into());
         ui.set_login_open(true);
@@ -5576,7 +6159,7 @@ pub fn open_composer_modal_tab(
     ui.set_form_is_income(eff_income);
     let default_fee = ctrl.borrow().ledger.effective_monthly_fee();
     ui.set_form_nominal(if tab == 0 {
-        default_fee.to_string().into()
+        format_digits_with_dots(&default_fee.to_string()).into()
     } else {
         "".into()
     });
@@ -5844,7 +6427,7 @@ pub fn handle_composer_tab_changed(ctrl: &SharedController, ui: &AppWindow, tab:
         ui.set_form_selected_member_id("".into());
     } else if clamped == 0 {
         if ui.get_form_nominal().to_string().trim().is_empty() {
-            ui.set_form_nominal(default_fee.to_string().into());
+            ui.set_form_nominal(format_digits_with_dots(&default_fee.to_string()).into());
         }
         let (year, m_idx) = ctrl.borrow().composer_period(ui);
         sync_auto_iuran_note(ui, year, m_idx);
@@ -5884,7 +6467,8 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
         if step == 1 {
             let nominal = parse_nominal_digits(&ui.get_form_nominal().to_string());
             if nominal <= 0 {
-                ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
                 return;
             }
             let tahun_raw = ui.get_form_tahun().to_string();
@@ -5893,7 +6477,8 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
                 match tahun_trim.parse::<i32>() {
                     Ok(y) if (2000..=2100).contains(&y) => {}
                     _ => {
-                        ui.set_form_error("Tahun iuran harus di antara 2000–2100.".into());
+                        ctrl.borrow()
+                            .set_form_error_feedback(ui, "Tahun iuran harus di antara 2000–2100.");
                         return;
                     }
                 }
@@ -5901,7 +6486,8 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
             let tanggal_raw = ui.get_form_tanggal().to_string();
             if !tanggal_raw.trim().is_empty() && parse_wib_date_to_iso(&tanggal_raw, now).is_none()
             {
-                ui.set_form_error("Format tanggal harus YYYY-MM-DD.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
                 return;
             }
             ui.set_form_error("".into());
@@ -5913,11 +6499,12 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
             ctrl.borrow_mut().refresh_composer_ui(ui);
             let count = ctrl.borrow().composer_selected_members.len();
             if count == 0 {
-                ui.set_form_error("Pilih minimal 1 anggota terlebih dahulu.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Pilih minimal 1 anggota terlebih dahulu.");
                 return;
             }
             if let Err(msg) = validate_bulk_transaction_count(count) {
-                ui.set_form_error(msg.into());
+                ctrl.borrow().set_form_error_feedback(ui, msg);
                 return;
             }
             ui.set_form_error("".into());
@@ -5949,7 +6536,7 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
                 } else {
                     "Belum ada kategori Pengeluaran (Keluar). Buat dulu di Master Data → Kategori."
                 };
-                ui.set_form_error(msg.into());
+                ctrl.borrow().set_form_error_feedback(ui, msg);
                 return;
             }
             if !matches_flow {
@@ -5967,7 +6554,10 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
                         .any(|k| k.id_kategori == final_cat_id && k.tipe.eq_ignore_ascii_case(want))
             };
             if !final_matches {
-                ui.set_form_error("Pilih kategori untuk arus transaksi ini terlebih dahulu.".into());
+                ctrl.borrow().set_form_error_feedback(
+                    ui,
+                    "Pilih kategori untuk arus transaksi ini terlebih dahulu.",
+                );
                 return;
             }
             ui.set_form_error("".into());
@@ -5976,13 +6566,15 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
         } else if step == 2 {
             let nominal = parse_nominal_digits(&ui.get_form_nominal().to_string());
             if nominal <= 0 {
-                ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
                 return;
             }
             let tanggal_raw = ui.get_form_tanggal().to_string();
             if !tanggal_raw.trim().is_empty() && parse_wib_date_to_iso(&tanggal_raw, now).is_none()
             {
-                ui.set_form_error("Format tanggal harus YYYY-MM-DD.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
                 return;
             }
             ui.set_form_error("".into());
@@ -5992,7 +6584,8 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
     } else if step == 1 {
         let nominal = parse_nominal_digits(&ui.get_form_nominal().to_string());
         if nominal <= 0 {
-            ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+            ctrl.borrow()
+                .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
             return;
         }
         ui.set_form_error("".into());
@@ -6001,7 +6594,8 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
     } else if step == 2 {
         let tanggal_raw = ui.get_form_tanggal().to_string();
         if !tanggal_raw.trim().is_empty() && parse_wib_date_to_iso(&tanggal_raw, now).is_none() {
-            ui.set_form_error("Format tanggal harus YYYY-MM-DD.".into());
+            ctrl.borrow()
+                .set_form_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
             return;
         }
         let is_inc = ui.get_form_is_income();
@@ -6013,7 +6607,8 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
                 match tahun_trim.parse::<i32>() {
                     Ok(y) if (2000..=2100).contains(&y) => {}
                     _ => {
-                        ui.set_form_error("Tahun iuran harus di antara 2000–2100.".into());
+                        ctrl.borrow()
+                            .set_form_error_feedback(ui, "Tahun iuran harus di antara 2000–2100.");
                         return;
                     }
                 }
@@ -6026,6 +6621,11 @@ pub fn handle_composer_step_next(ctrl: &SharedController, ui: &AppWindow) {
 }
 
 pub fn handle_composer_nominal_changed(ctrl: &SharedController, ui: &AppWindow) {
+    let raw = ui.get_form_nominal().to_string();
+    let formatted = format_digits_with_dots(&raw);
+    if formatted != raw {
+        ui.set_form_nominal(formatted.into());
+    }
     ui.set_form_error("".into());
     ctrl.borrow().sync_composer_review_summary(ui);
 }
@@ -6038,6 +6638,11 @@ pub fn handle_quickpay_nominal_changed(ctrl: &SharedController, ui: &AppWindow) 
     if !ctrl.borrow().can_write() {
         return;
     }
+    let raw = ui.get_quickpay_nominal().to_string();
+    let formatted = format_digits_with_dots(&raw);
+    if formatted != raw {
+        ui.set_quickpay_nominal(formatted.into());
+    }
     ui.set_quickpay_error("".into());
     let c = ctrl.borrow();
     let sel_count = c.quickpay_months.iter().filter(|m| m.selected).count();
@@ -6046,6 +6651,13 @@ pub fn handle_quickpay_nominal_changed(ctrl: &SharedController, ui: &AppWindow) 
         ui.set_quickpay_total_text(format_rupiah(nominal).into());
     }
     c.sync_quickpay_single_preview(ui);
+}
+
+pub fn handle_master_monthly_fee_changed(ui: &AppWindow, raw: &str) {
+    let formatted = format_digits_with_dots(raw);
+    if formatted != raw {
+        ui.set_master_monthly_fee_input(formatted.into());
+    }
 }
 
 fn reconcile_composer_selection(
@@ -6234,7 +6846,8 @@ pub fn submit_iuran_modal(ctrl: &SharedController, ui: &AppWindow) {
     }
     let nominal = parse_nominal_digits(&ui.get_form_nominal().to_string());
     if nominal <= 0 {
-        ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+        ctrl.borrow()
+            .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
         return;
     }
     let tanggal_raw = ui.get_form_tanggal().to_string();
@@ -6245,7 +6858,8 @@ pub fn submit_iuran_modal(ctrl: &SharedController, ui: &AppWindow) {
         match parse_wib_date_to_iso(&tanggal_raw, now) {
             Some(iso) => Some(iso),
             None => {
-                ui.set_form_error("Format tanggal harus YYYY-MM-DD.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
                 return;
             }
         }
@@ -6260,7 +6874,8 @@ pub fn submit_iuran_modal(ctrl: &SharedController, ui: &AppWindow) {
         match tahun_trim.parse::<i32>() {
             Ok(y) if (2000..=2100).contains(&y) => y,
             _ => {
-                ui.set_form_error("Tahun iuran harus di antara 2000–2100.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Tahun iuran harus di antara 2000–2100.");
                 return;
             }
         }
@@ -6326,8 +6941,9 @@ pub fn submit_iuran_modal(ctrl: &SharedController, ui: &AppWindow) {
             )
         };
     if all_ineligible {
-        ui.set_form_error(
-            "Semua anggota yang dipilih sudah lunas atau tidak ditagih pada periode ini.".into(),
+        ctrl.borrow().set_form_error_feedback(
+            ui,
+            "Semua anggota yang dipilih sudah lunas atau tidak ditagih pada periode ini.",
         );
         ctrl.borrow_mut().refresh_composer_ui(ui);
         return;
@@ -6346,11 +6962,12 @@ pub fn submit_iuran_modal(ctrl: &SharedController, ui: &AppWindow) {
         );
     }
     if ids.is_empty() {
-        ui.set_form_error("Pilih minimal 1 anggota terlebih dahulu.".into());
+        ctrl.borrow()
+            .set_form_error_feedback(ui, "Pilih minimal 1 anggota terlebih dahulu.");
         return;
     }
     if let Err(msg) = validate_bulk_transaction_count(ids.len()) {
-        ui.set_form_error(msg.into());
+        ctrl.borrow().set_form_error_feedback(ui, msg);
         return;
     }
     ui.set_form_error("".into());
@@ -6443,7 +7060,8 @@ pub fn submit_ops_modal(ctrl: &SharedController, ui: &AppWindow) {
     let is_income = ui.get_form_is_income();
     let nominal = parse_nominal_digits(&ui.get_form_nominal().to_string());
     if nominal <= 0 {
-        ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+        ctrl.borrow()
+            .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
         return;
     }
     let tanggal_raw = ui.get_form_tanggal().to_string();
@@ -6454,7 +7072,8 @@ pub fn submit_ops_modal(ctrl: &SharedController, ui: &AppWindow) {
         match parse_wib_date_to_iso(&tanggal_raw, now) {
             Some(iso) => Some(iso),
             None => {
-                ui.set_form_error("Format tanggal harus YYYY-MM-DD.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
                 return;
             }
         }
@@ -6478,7 +7097,10 @@ pub fn submit_ops_modal(ctrl: &SharedController, ui: &AppWindow) {
         {
             first.id_kategori.clone()
         } else {
-            ui.set_form_error("Pilih atau buat kategori untuk arus transaksi ini terlebih dahulu.".into());
+            c.set_form_error_feedback(
+                ui,
+                "Pilih atau buat kategori untuk arus transaksi ini terlebih dahulu.",
+            );
             return;
         }
     };
@@ -6564,7 +7186,14 @@ pub fn submit_ops_modal(ctrl: &SharedController, ui: &AppWindow) {
             clear_bulk_on_save: false,
         });
     }
-    open_confirm_dialog(ui, 0, confirm_title, confirm_msg, &detail, "Ya, Simpan");
+    open_confirm_dialog(
+        ui,
+        if medallion_tone == 1 { 3 } else { 0 },
+        confirm_title,
+        confirm_msg,
+        &detail,
+        "Ya, Simpan",
+    );
 }
 
 pub fn submit_edit_trx(ctrl: &SharedController, ui: &AppWindow) {
@@ -6578,7 +7207,8 @@ pub fn submit_edit_trx(ctrl: &SharedController, ui: &AppWindow) {
     let is_income = ui.get_form_is_income();
     let nominal = parse_nominal_digits(&ui.get_form_nominal().to_string());
     if nominal <= 0 {
-        ui.set_form_error("Masukkan nominal lebih dari 0.".into());
+        ctrl.borrow()
+            .set_form_error_feedback(ui, "Masukkan nominal lebih dari 0.");
         return;
     }
     let tanggal_raw = ui.get_form_tanggal().to_string();
@@ -6589,7 +7219,8 @@ pub fn submit_edit_trx(ctrl: &SharedController, ui: &AppWindow) {
         match parse_wib_date_to_iso(&tanggal_raw, now) {
             Some(iso) => Some(iso),
             None => {
-                ui.set_form_error("Format tanggal harus YYYY-MM-DD.".into());
+                ctrl.borrow()
+                    .set_form_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
                 return;
             }
         }
@@ -6614,7 +7245,10 @@ pub fn submit_edit_trx(ctrl: &SharedController, ui: &AppWindow) {
         {
             first.id_kategori.clone()
         } else {
-            ui.set_form_error("Pilih atau buat kategori untuk arus transaksi ini terlebih dahulu.".into());
+            c.set_form_error_feedback(
+                ui,
+                "Pilih atau buat kategori untuk arus transaksi ini terlebih dahulu.",
+            );
             return;
         }
     };
@@ -6630,7 +7264,8 @@ pub fn submit_edit_trx(ctrl: &SharedController, ui: &AppWindow) {
             match trim.parse::<i32>() {
                 Ok(y) if (2000..=2100).contains(&y) => y.to_string(),
                 _ => {
-                    ui.set_form_error("Tahun iuran harus di antara 2000–2100.".into());
+                    ctrl.borrow()
+                        .set_form_error_feedback(ui, "Tahun iuran harus di antara 2000–2100.");
                     return;
                 }
             }
@@ -6691,7 +7326,7 @@ pub fn submit_edit_trx(ctrl: &SharedController, ui: &AppWindow) {
     }
     open_confirm_dialog(
         ui,
-        0,
+        if is_income { 0 } else { 3 },
         "Konfirmasi Ubah Transaksi",
         "Simpan perubahan transaksi ini ke buku kas grup aktif?",
         &detail,
@@ -6705,7 +7340,8 @@ pub fn submit_quickpay(ctrl: &SharedController, ui: &AppWindow) {
     }
     let nominal = parse_nominal_digits(&ui.get_quickpay_nominal().to_string());
     if nominal <= 0 {
-        ui.set_quickpay_error("Masukkan nominal pembayaran lebih dari 0.".into());
+        ctrl.borrow()
+            .set_quickpay_error_feedback(ui, "Masukkan nominal pembayaran lebih dari 0.");
         return;
     }
     let tanggal_raw = ui.get_quickpay_tanggal().to_string();
@@ -6716,7 +7352,8 @@ pub fn submit_quickpay(ctrl: &SharedController, ui: &AppWindow) {
         match parse_wib_date_to_iso(&tanggal_raw, now) {
             Some(iso) => Some(iso),
             None => {
-                ui.set_quickpay_error("Format tanggal harus YYYY-MM-DD.".into());
+                ctrl.borrow()
+                    .set_quickpay_error_feedback(ui, "Format tanggal harus YYYY-MM-DD.");
                 return;
             }
         }
@@ -6744,18 +7381,19 @@ pub fn submit_quickpay(ctrl: &SharedController, ui: &AppWindow) {
         )
     };
     if member_id.is_empty() || selected.is_empty() {
-        ui.set_quickpay_error("Pilih minimal 1 bulan yang akan dibayar.".into());
+        ctrl.borrow()
+            .set_quickpay_error_feedback(ui, "Pilih minimal 1 bulan yang akan dibayar.");
         return;
     }
     if let Err(msg) = validate_bulk_transaction_count(selected.len()) {
-        ui.set_quickpay_error(msg.into());
+        ctrl.borrow().set_quickpay_error_feedback(ui, msg);
         return;
     }
     let remaining_vec: Vec<i64> = selected.iter().map(|m| m.remaining).collect();
     let amounts = match allocate_quickpay_amounts(nominal, &remaining_vec) {
         Ok(a) => a,
         Err(msg) => {
-            ui.set_quickpay_error(msg.into());
+            ctrl.borrow().set_quickpay_error_feedback(ui, msg);
             return;
         }
     };
@@ -7053,7 +7691,7 @@ pub fn validate_email_address(raw: &str) -> Result<String, &'static str> {
 // ── Phase 3B: Master Data Handlers ───────────────────────────────────────────
 
 pub fn handle_master_add_member(ctrl: &SharedController, ui: &AppWindow, nama: &str, no_wa: &str) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_member_error("".into());
@@ -7091,7 +7729,7 @@ pub fn handle_master_add_member(ctrl: &SharedController, ui: &AppWindow, nama: &
     let payload = build_add_member(&name, &wa);
     ui.set_master_new_member_name("".into());
     ui.set_master_new_member_wa("".into());
-    spawn_deliver_mutation(ctrl, payload, "Anggota Ditambahkan", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Anggota Ditambahkan", 0, false);
 }
 
 pub fn handle_master_toggle_member_status(
@@ -7133,11 +7771,11 @@ pub fn handle_master_toggle_member_status(
         );
         return;
     }
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     let payload = build_update_member_status(id, "Aktif", None, None);
-    spawn_deliver_mutation(ctrl, payload, "Status Anggota Diperbarui", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Status Anggota Diperbarui", 0, false);
 }
 
 pub fn handle_master_save_member_edit(
@@ -7147,7 +7785,7 @@ pub fn handle_master_save_member_edit(
     nama: &str,
     no_wa: &str,
 ) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_member_edit_error("".into());
@@ -7192,7 +7830,7 @@ pub fn handle_master_save_member_edit(
     }
     ui.set_master_editing_member_id("".into());
     let payload = build_update_member_status(id, &current_status, Some(&name), Some(&wa));
-    spawn_deliver_mutation(ctrl, payload, "Anggota Diperbarui", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Anggota Diperbarui", 0, false);
 }
 
 pub fn handle_master_open_member_wa(ctrl: &SharedController, ui: &AppWindow, raw_wa: &str) {
@@ -7266,7 +7904,7 @@ pub fn handle_master_add_category(
     nama: &str,
     is_income: bool,
 ) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_cat_error("".into());
@@ -7293,7 +7931,7 @@ pub fn handle_master_add_category(
     }
     let payload = build_add_category(&name, tipe);
     ui.set_master_new_cat_name("".into());
-    spawn_deliver_mutation(ctrl, payload, "Kategori Ditambahkan", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Kategori Ditambahkan", 0, false);
 }
 
 pub fn handle_master_request_delete_category(
@@ -7341,7 +7979,7 @@ pub fn handle_master_request_delete_category(
 }
 
 pub fn handle_master_save_monthly_fee(ctrl: &SharedController, ui: &AppWindow, raw: &str) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_rules_error("".into());
@@ -7373,11 +8011,11 @@ pub fn handle_master_save_monthly_fee(ctrl: &SharedController, ui: &AppWindow, r
             return;
         }
     };
-    spawn_deliver_mutation(ctrl, payload, "Nominal Kas Disimpan", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Nominal Kas Disimpan", 0, false);
 }
 
 pub fn handle_master_save_kas_start(ctrl: &SharedController, ui: &AppWindow, raw: &str) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_rules_error("".into());
@@ -7399,18 +8037,18 @@ pub fn handle_master_save_kas_start(ctrl: &SharedController, ui: &AppWindow, raw
         ctrl.borrow_mut().push_toast(
             ui,
             0,
-            "Awal periode kas sudah sama",
+            "Awal periode sudah sama",
             "Tidak ada perubahan awal periode kas yang perlu disimpan.",
             "",
         );
         return;
     }
     let payload = build_set_kas_start(&value);
-    spawn_deliver_mutation(ctrl, payload, "Mulai Kas Disimpan", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Mulai Kas Disimpan", 0, false);
 }
 
 pub fn handle_master_add_skipped_month(ctrl: &SharedController, ui: &AppWindow, raw: &str) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_rules_error("".into());
@@ -7438,15 +8076,15 @@ pub fn handle_master_add_skipped_month(ctrl: &SharedController, ui: &AppWindow, 
     }
     let payload = build_add_skipped_month(&normalized);
     ui.set_master_skipped_input("".into());
-    spawn_deliver_mutation(ctrl, payload, "Bulan Libur Ditambahkan", 0, false);
+    spawn_master_mutation(ctrl, ui, payload, "Bulan Libur Ditambahkan", 0, false);
 }
 
-pub fn handle_master_remove_skipped_month(ctrl: &SharedController, code: &str) {
-    if !ctrl.borrow().can_write() {
+pub fn handle_master_remove_skipped_month(ctrl: &SharedController, ui: &AppWindow, code: &str) {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     let payload = build_remove_skipped_month(code);
-    spawn_deliver_mutation(ctrl, payload, "Bulan Libur Dihapus", 2, false);
+    spawn_master_mutation(ctrl, ui, payload, "Bulan Libur Dihapus", 2, false);
 }
 
 pub fn handle_master_save_payment_account(
@@ -7457,7 +8095,7 @@ pub fn handle_master_save_payment_account(
     holder: &str,
     whatsapp: &str,
 ) {
-    if !ctrl.borrow().can_write() {
+    if !ctrl.borrow().can_write() || ctrl.borrow().master_in_flight > 0 {
         return;
     }
     ui.set_master_rules_error("".into());
@@ -7476,9 +8114,33 @@ pub fn handle_master_save_payment_account(
         holder: holder.to_owned(),
         whatsapp: wa,
     });
+    let same_account = match &ctrl.borrow().ledger.payment_account {
+        Some(pa) => {
+            normalized.bank.trim() == pa.bank.trim()
+                && normalized.number.trim() == pa.number.trim()
+                && normalized.holder.trim() == pa.holder.trim()
+                && normalized.whatsapp.trim() == pa.whatsapp.trim()
+        }
+        None => {
+            normalized.bank.trim().is_empty()
+                && normalized.number.trim().is_empty()
+                && normalized.holder.trim().is_empty()
+                && normalized.whatsapp.trim().is_empty()
+        }
+    };
+    if same_account {
+        ctrl.borrow_mut().push_toast(
+            ui,
+            0,
+            "Rekening sudah sama",
+            "Tidak ada perubahan rekening pembayaran yang perlu disimpan.",
+            "",
+        );
+        return;
+    }
     match build_set_payment_account(&normalized) {
         Ok(payload) => {
-            spawn_deliver_mutation(ctrl, payload, "Rekening Disimpan", 0, false);
+            spawn_master_mutation(ctrl, ui, payload, "Rekening Disimpan", 0, false);
         }
         Err(e) => {
             ui.set_master_rules_error(e.into());
@@ -7490,12 +8152,14 @@ pub fn handle_master_save_payment_account(
 
 // ── Phase 3B: Super Admin Group & Admin Management ───────────────────────────
 
-pub fn spawn_fetch_group_admin_list(ctrl: &SharedController) {
+pub fn spawn_fetch_group_admin_list(ctrl: &SharedController, ui: &AppWindow) {
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
         if !c.is_effective_admin() || !c.client.is_super_admin() {
             return;
         }
+        c.super_admin_fetch_in_flight += 1;
+        ui.set_super_admin_loading(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7507,12 +8171,14 @@ pub fn spawn_fetch_group_admin_list(ctrl: &SharedController) {
     });
 }
 
-pub fn spawn_fetch_super_admins(ctrl: &SharedController) {
+pub fn spawn_fetch_super_admins(ctrl: &SharedController, ui: &AppWindow) {
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
         if !c.is_effective_admin() || !c.client.is_super_admin() {
             return;
         }
+        c.super_admin_fetch_in_flight += 1;
+        ui.set_super_admin_loading(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7535,7 +8201,7 @@ pub fn spawn_group_admin_create(
 ) {
     {
         let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
     }
@@ -7590,7 +8256,9 @@ pub fn spawn_group_admin_create(
         return;
     }
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7616,7 +8284,7 @@ pub fn spawn_group_admin_rename(
 ) {
     {
         let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
     }
@@ -7642,7 +8310,9 @@ pub fn spawn_group_admin_rename(
     }
     ui.set_master_selected_group_admin_id("".into());
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7666,7 +8336,7 @@ pub fn spawn_group_admin_set_pin(
 ) {
     {
         let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
     }
@@ -7681,7 +8351,9 @@ pub fn spawn_group_admin_set_pin(
     }
     ui.set_master_selected_group_admin_id("".into());
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7706,7 +8378,7 @@ pub fn spawn_group_admin_set_credentials(
 ) {
     {
         let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
     }
@@ -7729,7 +8401,9 @@ pub fn spawn_group_admin_set_credentials(
     }
     ui.set_master_selected_group_admin_id("".into());
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7783,12 +8457,14 @@ pub fn handle_master_request_delete_group(
     );
 }
 
-pub fn spawn_group_admin_remove(ctrl: &SharedController, group_id: String) {
+pub fn spawn_group_admin_remove(ctrl: &SharedController, ui: &AppWindow, group_id: String) {
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        let mut c = ctrl.borrow_mut();
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7807,7 +8483,7 @@ pub fn spawn_group_admin_remove(ctrl: &SharedController, group_id: String) {
 pub fn spawn_add_super_admin(ctrl: &SharedController, ui: &AppWindow, email: String) {
     {
         let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
     }
@@ -7834,7 +8510,9 @@ pub fn spawn_add_super_admin(ctrl: &SharedController, ui: &AppWindow, email: Str
         return;
     }
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
+        let mut c = ctrl.borrow_mut();
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7886,12 +8564,14 @@ pub fn handle_master_request_revoke_super_admin(
     );
 }
 
-pub fn spawn_remove_super_admin(ctrl: &SharedController, email: String) {
+pub fn spawn_remove_super_admin(ctrl: &SharedController, ui: &AppWindow, email: String) {
     let (rt, client, tx) = {
-        let c = ctrl.borrow();
-        if !c.is_effective_admin() || !c.client.is_super_admin() {
+        let mut c = ctrl.borrow_mut();
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.master_in_flight > 0 {
             return;
         }
+        c.master_in_flight += 1;
+        ui.set_master_busy(true);
         (c.rt.clone(), c.client.clone(), c.event_sender())
     };
     rt.spawn(async move {
@@ -7931,7 +8611,13 @@ fn schedule_replay(ctrl: &SharedController, ui: &AppWindow, mode: ReplayMode, co
         let payload = &first["payload"];
         if !matches!(
             payload["action"].as_str(),
-            Some("tambahTransaksi" | "tambahTransaksiMassal" | "editTransaksi" | "hapusTransaksi")
+            Some(
+                "tambahTransaksi"
+                    | "tambahTransaksiMassal"
+                    | "editTransaksi"
+                    | "hapusTransaksi"
+                    | "hapusTransaksiMassal"
+            )
         ) || payload["operationId"]
             .as_str()
             .is_none_or(|op| op.trim().is_empty())
@@ -8048,6 +8734,9 @@ pub fn handle_queue_retry_item(ctrl: &SharedController, ui: &AppWindow, id: i32)
 // ── Phase 3B: Audit Log Handlers ─────────────────────────────────────────────
 
 pub fn spawn_fetch_audit_log(ctrl: &SharedController, ui: &AppWindow) {
+    if ui.get_audit_loading() {
+        return;
+    }
     let (gid, is_super, rt, client, tx) = {
         let c = ctrl.borrow();
         (
@@ -8232,7 +8921,7 @@ pub fn handle_run_backup_now(ctrl: &SharedController, ui: &AppWindow) {
 }
 
 pub fn spawn_export_snapshot(ctrl: &SharedController, ui: &AppWindow) {
-    if !ctrl.borrow().ledger_ready() {
+    if ui.get_snapshot_busy() || !ctrl.borrow().ledger_ready() {
         return;
     }
     let (gid, is_admin, pending_count, rt, client, tx) = {
@@ -8367,7 +9056,7 @@ pub fn spawn_restore_snapshot(
     snap: ValidatedSnapshot,
     confirm_cross_group: bool,
 ) {
-    if !ctrl.borrow().can_write() {
+    if ui.get_snapshot_busy() || !ctrl.borrow().can_write() {
         return;
     }
     let (gid, rt, client, tx) = {
@@ -8395,6 +9084,9 @@ pub fn spawn_restore_snapshot(
 }
 
 pub fn spawn_check_updates(ctrl: &SharedController, ui: &AppWindow) {
+    if ui.get_update_checking() {
+        return;
+    }
     let (rt, tx) = {
         let c = ctrl.borrow();
         (c.rt.clone(), c.event_sender())
@@ -8498,6 +9190,7 @@ mod tests {
                 success_title: "",
                 medallion_tone: 0,
                 is_edit: false,
+                is_master: false,
                 payload: build_delete_transaction("trx"),
                 delivery: Ok(MutationDelivery {
                     delivered: !queued,
@@ -9549,6 +10242,152 @@ mod tests {
         assert!(!toggle_dues_row_in_model(&model, "missing", true));
         assert!(toggle_dues_row_in_model(&model, "m2", false));
         assert!(!model.row_data(1).unwrap().checked);
+    }
+
+    #[test]
+    fn apply_optimistic_mutation_handles_hapus_transaksi_massal() {
+        let mut ledger = LedgerState::default();
+        for id in ["TRX-1", "TRX-2", "TRX-3", "TRX-4"] {
+            ledger.transaksi.push(Transaksi {
+                id_transaksi: id.to_owned(),
+                nominal: 10000,
+                tipe_arus: "Masuk".to_owned(),
+                ..Default::default()
+            });
+        }
+        let payload = build_delete_bulk_transactions(&[
+            " TRX-2 ".to_owned(),
+            "TRX-4".to_owned(),
+            "".to_owned(),
+            "TRX-2".to_owned(),
+        ]);
+        assert!(apply_optimistic_mutation(
+            &mut ledger,
+            "GRP-1",
+            &payload,
+            Some(&json!({ "status": true })),
+            "2026-12-27T00:00:00Z"
+        ));
+        let remaining: Vec<&str> = ledger
+            .transaksi
+            .iter()
+            .map(|t| t.id_transaksi.as_str())
+            .collect();
+        assert_eq!(remaining, vec!["TRX-1", "TRX-3"]);
+        // Deleting already-removed IDs returns false
+        assert!(!apply_optimistic_mutation(
+            &mut ledger,
+            "GRP-1",
+            &payload,
+            Some(&json!({ "status": true })),
+            "2026-12-27T00:00:00Z"
+        ));
+    }
+
+    #[test]
+    fn bulk_delete_progress_resets_medallion_timeout_and_updates_subtitle() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ui, mut c, rx) = headless_admin(&dir);
+        c.client
+            .save_cached_group_data("grp-a", &LedgerState::default())
+            .unwrap();
+        c.transition(&ui, "grp-a", "A".into());
+        c.medallion_stage = 1;
+        c.medallion_ms = 24_500.0;
+        let tx = c.event_sender();
+        let ctrl = Rc::new(RefCell::new(c));
+        tx.send(UiEvent::BulkDeleteProgress {
+            group_id: "grp-a".into(),
+            epoch_val: tx.context.group_epoch,
+            done: 200,
+            total: 450,
+        });
+        dispatch_ui_event(&ctrl, &ui, rx.recv().unwrap());
+        assert_eq!(ctrl.borrow().medallion_ms, 0.0);
+        assert_eq!(ui.get_medallion_sub().as_str(), "200 / 450 transaksi diproses...");
+    }
+
+    #[test]
+    fn heartbeat_update_skips_fetch_while_bulk_deleting() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ui, mut c, rx) = headless_admin(&dir);
+        c.client
+            .save_cached_group_data("grp-a", &LedgerState::default())
+            .unwrap();
+        c.transition(&ui, "grp-a", "A".into());
+        c.history_bulk_deleting = true;
+        let load_seq_before = c.load_seq.load(Ordering::SeqCst);
+        let tx = c.event_sender();
+        let ctrl = Rc::new(RefCell::new(c));
+        tx.send(UiEvent::HeartbeatUpdate {
+            online: true,
+            has_update: true,
+            group_id: "grp-a".into(),
+        });
+        dispatch_ui_event(&ctrl, &ui, rx.recv().unwrap());
+        assert_eq!(ctrl.borrow().load_seq.load(Ordering::SeqCst), load_seq_before);
+        assert!(ctrl.borrow().is_online);
+        assert!(ui.get_is_online());
+    }
+
+    #[test]
+    fn bulk_transactions_deleted_clears_not_found_ids_and_reports_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ui, mut c, rx) = headless_admin(&dir);
+        let mut ledger = LedgerState::default();
+        for id in ["TRX-1", "TRX-2", "TRX-3"] {
+            ledger.transaksi.push(Transaksi {
+                id_transaksi: id.to_owned(),
+                nominal: 10000,
+                tipe_arus: "Masuk".to_owned(),
+                ..Default::default()
+            });
+        }
+        c.client.save_cached_group_data("grp-a", &ledger).unwrap();
+        c.transition(&ui, "grp-a", "A".into());
+        c.history_bulk_deleting = true;
+        c.history_bulk_selection.set("TRX-1", true);
+        c.history_bulk_selection.set("TRX-2", true);
+        c.history_bulk_selection.set("TRX-3", true);
+        c.selected_trx_id = "TRX-2".into();
+        ui.set_selected_trx_id("TRX-2".into());
+
+        let tx = c.event_sender();
+        let ctrl = Rc::new(RefCell::new(c));
+        tx.send(UiEvent::BulkTransactionsDeleted {
+            unauthorized: false,
+            group_id: "grp-a".into(),
+            epoch_val: tx.context.group_epoch,
+            deleted_ids: vec!["TRX-1".into()],
+            not_found_ids: vec!["TRX-2".into()],
+            queued_ids: Vec::new(),
+            failed_count: 0,
+        });
+        dispatch_ui_event(&ctrl, &ui, rx.recv().unwrap());
+
+        let c = ctrl.borrow();
+        assert!(!c.history_bulk_deleting);
+        assert!(!c.history_bulk_selection.contains("TRX-1"));
+        assert!(!c.history_bulk_selection.contains("TRX-2"));
+        assert!(c.history_bulk_selection.contains("TRX-3"));
+        assert!(c.selected_trx_id.is_empty());
+        assert!(ui.get_selected_trx_id().is_empty());
+        let rows = ui.get_history_rows();
+        let remaining_ids: Vec<String> = (0..rows.row_count())
+            .filter_map(|i| rows.row_data(i).map(|r| r.id_transaksi.to_string()))
+            .collect();
+        assert_eq!(remaining_ids, vec!["TRX-3"]);
+        assert_eq!(
+            ui.get_medallion_sub().as_str(),
+            "1 dihapus, 1 sudah tidak ada"
+        );
+        let toast = c.toasts.items.back().expect("toast should be pushed");
+        assert_eq!(toast.kind, 5);
+        assert_eq!(toast.title, "Transaksi Dihapus");
+        assert_eq!(
+            toast.message,
+            "1 transaksi dihapus permanen (1 sudah tidak ditemukan di server)."
+        );
     }
 }
 

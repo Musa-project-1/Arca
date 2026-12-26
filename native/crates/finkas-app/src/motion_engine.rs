@@ -42,6 +42,16 @@ pub fn format_rupiah(amount: i64) -> String {
 
 // ── KPI Count-Up Roll State ───────────────────────────────────────────────────
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct OdoSlotAnim {
+    pub glyph: char,
+    pub is_digit: bool,
+    pub start_pos: f32,
+    pub target_pos: f32,
+    pub current_pos: f32,
+    pub delay_ms: f32,
+}
+
 #[derive(Debug, Clone)]
 pub struct KpiRollState {
     pub start: i64,
@@ -50,6 +60,11 @@ pub struct KpiRollState {
     pub elapsed_ms: f32,
     pub duration_ms: f32,
     pub active: bool,
+    pub slots: Vec<OdoSlotAnim>,
+    pub slot_elapsed_ms: f32,
+    pub slot_duration_ms: f32,
+    pub slots_active: bool,
+    last_formatted: String,
 }
 
 impl KpiRollState {
@@ -61,7 +76,16 @@ impl KpiRollState {
             elapsed_ms: 0.0,
             duration_ms: 520.0,
             active: false,
+            slots: Vec::new(),
+            slot_elapsed_ms: 0.0,
+            slot_duration_ms: 760.0,
+            slots_active: false,
+            last_formatted: String::new(),
         }
+    }
+
+    pub fn is_animating(&self) -> bool {
+        self.active || self.slots_active
     }
 
     pub fn roll_from_zero(&mut self, target: i64) {
@@ -88,6 +112,157 @@ impl KpiRollState {
         self.target = target;
         self.elapsed_ms = 0.0;
         self.active = self.start != target;
+    }
+
+    pub fn set_formatted_immediate(&mut self, text: &str) {
+        self.slots = text
+            .chars()
+            .map(|ch| {
+                if ch.is_ascii_digit() {
+                    let d = (ch as u8 - b'0') as f32;
+                    OdoSlotAnim {
+                        glyph: ch,
+                        is_digit: true,
+                        start_pos: d,
+                        target_pos: d,
+                        current_pos: d,
+                        delay_ms: 0.0,
+                    }
+                } else {
+                    OdoSlotAnim {
+                        glyph: ch,
+                        is_digit: false,
+                        start_pos: 0.0,
+                        target_pos: 0.0,
+                        current_pos: 0.0,
+                        delay_ms: 0.0,
+                    }
+                }
+            })
+            .collect();
+        self.slots_active = false;
+        self.slot_elapsed_ms = self.slot_duration_ms;
+        self.last_formatted = text.to_owned();
+    }
+
+    pub fn roll_formatted(&mut self, target_text: &str, increasing: bool, from_zero: bool) {
+        let prev_digits: Vec<f32> = if !self.last_formatted.is_empty() {
+            self.last_formatted
+                .chars()
+                .filter(|c| c.is_ascii_digit())
+                .map(|c| (c as u8 - b'0') as f32)
+                .collect()
+        } else {
+            self.slots
+                .iter()
+                .filter(|s| s.is_digit)
+                .map(|s| (s.current_pos.round() as i32).rem_euclid(10) as f32)
+                .collect()
+        };
+
+        let target_digit_count = target_text.chars().filter(|c| c.is_ascii_digit()).count();
+        let prev_len = prev_digits.len();
+        let mut digit_idx: usize = 0;
+        let mut changed_idx: usize = 0;
+        let mut next_slots = Vec::with_capacity(target_text.chars().count());
+
+        for ch in target_text.chars() {
+            if !ch.is_ascii_digit() {
+                next_slots.push(OdoSlotAnim {
+                    glyph: ch,
+                    is_digit: false,
+                    start_pos: 0.0,
+                    target_pos: 0.0,
+                    current_pos: 0.0,
+                    delay_ms: 0.0,
+                });
+                continue;
+            }
+
+            let d = (ch as u8 - b'0') as f32;
+            let prev_digit = if digit_idx + prev_len >= target_digit_count {
+                let p_idx = digit_idx + prev_len - target_digit_count;
+                prev_digits.get(p_idx).copied()
+            } else {
+                None
+            };
+
+            let (start, target, delay_ms) = if from_zero {
+                let s = ((d as i32 + 4) % 10) as f32;
+                let t = s + 6.0;
+                let delay = (35.0 * digit_idx as f32).min(220.0);
+                (s, t, delay)
+            } else if prev_digit == Some(d) {
+                (d, d, 0.0)
+            } else {
+                let prev = prev_digit.unwrap_or(0.0);
+                let (s, t) = if increasing {
+                    (prev, if d > prev { d } else { d + 10.0 })
+                } else {
+                    (if prev > d { prev } else { prev + 10.0 }, d)
+                };
+                let delay = (35.0 * changed_idx as f32).min(210.0);
+                changed_idx += 1;
+                (s, t, delay)
+            };
+
+            next_slots.push(OdoSlotAnim {
+                glyph: ch,
+                is_digit: true,
+                start_pos: start,
+                target_pos: target,
+                current_pos: start,
+                delay_ms,
+            });
+            digit_idx += 1;
+        }
+
+        self.slots = next_slots;
+        self.slot_elapsed_ms = 0.0;
+        self.last_formatted = target_text.to_owned();
+        self.slots_active = self
+            .slots
+            .iter()
+            .any(|s| s.is_digit && (s.target_pos - s.start_pos).abs() > 0.001);
+    }
+
+    pub fn tick_slots(&mut self, dt_ms: f32, reduced_motion: bool) -> bool {
+        if !self.slots_active {
+            return false;
+        }
+        if reduced_motion {
+            for s in &mut self.slots {
+                if s.is_digit {
+                    let exact = (s.target_pos.round() as i32).rem_euclid(10) as f32;
+                    s.current_pos = exact;
+                    s.start_pos = exact;
+                    s.target_pos = exact;
+                }
+            }
+            self.slots_active = false;
+            return true;
+        }
+        self.slot_elapsed_ms += dt_ms;
+        for s in &mut self.slots {
+            if s.is_digit && (s.target_pos - s.start_pos).abs() > 0.001 {
+                let span = (self.slot_duration_ms - s.delay_ms).max(360.0);
+                let local_t = ((self.slot_elapsed_ms - s.delay_ms) / span).clamp(0.0, 1.0);
+                let e = ease_out_cubic(local_t);
+                s.current_pos = s.start_pos + (s.target_pos - s.start_pos) * e;
+            }
+        }
+        if self.slot_elapsed_ms >= self.slot_duration_ms {
+            for s in &mut self.slots {
+                if s.is_digit {
+                    let exact = (s.target_pos.round() as i32).rem_euclid(10) as f32;
+                    s.current_pos = exact;
+                    s.start_pos = exact;
+                    s.target_pos = exact;
+                }
+            }
+            self.slots_active = false;
+        }
+        true
     }
 
     /// Returns normalized roll impulse (1.0 -> 0.0) for vertical drum motion.
@@ -191,13 +366,16 @@ impl LiquidSaveMachine {
 #[derive(Debug, Clone)]
 pub struct ToastEntry {
     pub id: i32,
-    pub kind: i32, // 0=info, 1=success, 2=warning, 3=error
+    pub kind: i32, // 0=info, 1=success, 2=warning, 3=error, 4=outflow, 5=deleted
     pub title: String,
     pub message: String,
     pub action_label: String,
     pub remaining_ms: f32,
     pub total_ms: f32,
     pub hovered: bool,
+    pub age_ms: f32,
+    pub exiting: bool,
+    pub exit_ms: f32,
 }
 
 impl ToastEntry {
@@ -208,12 +386,25 @@ impl ToastEntry {
             (self.remaining_ms / self.total_ms).clamp(0.0, 1.0)
         }
     }
+
+    pub fn enter_progress(&self) -> f32 {
+        ease_out_cubic((self.age_ms / ToastQueue::ENTER_MS).clamp(0.0, 1.0))
+    }
+
+    pub fn exit_progress(&self) -> f32 {
+        if !self.exiting {
+            0.0
+        } else {
+            ease_out_cubic((self.exit_ms / ToastQueue::EXIT_MS).clamp(0.0, 1.0))
+        }
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct ToastQueue {
     next_id: i32,
     pub items: VecDeque<ToastEntry>,
+    pub stack_hovered: bool,
 }
 
 impl ToastQueue {
@@ -221,34 +412,73 @@ impl ToastQueue {
     pub const ACTION_MS: f32 = 8000.0;
     pub const MIN_REMAINING_AFTER_HOVER_MS: f32 = 120.0;
     pub const MAX_VISIBLE: usize = 3;
+    pub const ENTER_MS: f32 = 220.0;
+    pub const EXIT_MS: f32 = 150.0;
 
     pub fn push(&mut self, kind: i32, title: impl Into<String>, message: impl Into<String>, action: impl Into<String>) -> i32 {
-        self.next_id += 1;
-        let id = self.next_id;
+        let title = title.into();
+        let message = message.into();
         let action_label = action.into();
         let total_ms = if action_label.is_empty() {
             Self::DEFAULT_MS
         } else {
             Self::ACTION_MS
         };
+        if let Some(pos) = self.items.iter().position(|item| {
+            !item.exiting
+                && item.kind == kind
+                && item.title == title
+                && item.message == message
+                && item.action_label == action_label
+        }) {
+            if let Some(mut existing) = self.items.remove(pos) {
+                let id = existing.id;
+                existing.remaining_ms = total_ms;
+                existing.total_ms = total_ms;
+                existing.age_ms = Self::ENTER_MS;
+                existing.exiting = false;
+                existing.exit_ms = 0.0;
+                existing.hovered = false;
+                self.items.push_back(existing);
+                return id;
+            }
+        }
+        self.next_id += 1;
+        let id = self.next_id;
         while self.items.len() >= Self::MAX_VISIBLE {
             self.items.pop_front();
         }
         self.items.push_back(ToastEntry {
             id,
             kind,
-            title: title.into(),
-            message: message.into(),
+            title,
+            message,
             action_label,
             remaining_ms: total_ms,
             total_ms,
             hovered: false,
+            age_ms: 0.0,
+            exiting: false,
+            exit_ms: 0.0,
         });
         id
     }
 
     pub fn dismiss(&mut self, id: i32) {
         self.items.retain(|t| t.id != id);
+    }
+
+    pub fn begin_dismiss(&mut self, id: i32, reduced_motion: bool) {
+        if reduced_motion {
+            self.items.retain(|t| t.id != id);
+            return;
+        }
+        if let Some(t) = self.items.iter_mut().find(|t| t.id == id) {
+            if !t.exiting {
+                t.exiting = true;
+                t.exit_ms = 0.0;
+            }
+        }
     }
 
     pub fn set_hovered(&mut self, id: i32, hovered: bool) {
@@ -260,6 +490,17 @@ impl ToastQueue {
         }
     }
 
+    pub fn set_stack_hovered(&mut self, hovered: bool) {
+        if self.stack_hovered && !hovered {
+            for t in &mut self.items {
+                if !t.exiting && t.remaining_ms < Self::MIN_REMAINING_AFTER_HOVER_MS {
+                    t.remaining_ms = Self::MIN_REMAINING_AFTER_HOVER_MS;
+                }
+            }
+        }
+        self.stack_hovered = hovered;
+    }
+
     pub fn tick(&mut self, dt_ms: f32) {
         for t in &mut self.items {
             if !t.hovered {
@@ -267,6 +508,32 @@ impl ToastQueue {
             }
         }
         self.items.retain(|t| t.remaining_ms > 0.0);
+    }
+
+    pub fn tick_animated(&mut self, dt_ms: f32, reduced_motion: bool) {
+        for t in &mut self.items {
+            if reduced_motion {
+                t.age_ms = Self::ENTER_MS;
+            } else {
+                t.age_ms = (t.age_ms + dt_ms).min(Self::ENTER_MS);
+            }
+            if t.exiting {
+                t.exit_ms = if reduced_motion {
+                    Self::EXIT_MS
+                } else {
+                    t.exit_ms + dt_ms
+                };
+            } else {
+                if !t.hovered && !self.stack_hovered {
+                    t.remaining_ms -= dt_ms;
+                }
+                if t.remaining_ms <= 0.0 {
+                    t.exiting = true;
+                    t.exit_ms = if reduced_motion { Self::EXIT_MS } else { 0.0 };
+                }
+            }
+        }
+        self.items.retain(|t| !t.exiting || t.exit_ms < Self::EXIT_MS);
     }
 }
 
@@ -1149,5 +1416,161 @@ mod tests {
 
         k.particles[1].active = true;
         assert!(!k.is_sleeping_idle());
+    }
+
+    #[test]
+    fn odo_slots_roll_up_down_and_right_align() {
+        let mut r = KpiRollState::new(0);
+        r.set_formatted_immediate("Rp 900.000");
+        assert!(!r.slots_active);
+        assert!(!r.is_animating());
+
+        // Increasing across digit-length growth: "Rp 900.000" -> "Rp 1.000.000"
+        r.roll_formatted("Rp 1.000.000", true, false);
+        assert!(r.slots_active);
+        assert!(r.is_animating());
+        let digits: Vec<&OdoSlotAnim> = r.slots.iter().filter(|s| s.is_digit).collect();
+        assert_eq!(digits.len(), 7);
+        // Leading new digit '1': prev=None -> 0.0, target=1.0
+        assert_eq!(digits[0].start_pos, 0.0);
+        assert_eq!(digits[0].target_pos, 1.0);
+        // Right-aligned '9' -> '0' rolls upward through 10.0
+        assert_eq!(digits[1].start_pos, 9.0);
+        assert_eq!(digits[1].target_pos, 10.0);
+        // Trailing unchanged zeros remain stationary
+        assert_eq!(digits[2].start_pos, 0.0);
+        assert_eq!(digits[2].target_pos, 0.0);
+        assert_eq!(digits[6].start_pos, 0.0);
+        assert_eq!(digits[6].target_pos, 0.0);
+
+        assert!(r.tick_slots(300.0, false));
+        assert!(r.slots_active);
+        assert!(r.tick_slots(500.0, false));
+        assert!(!r.slots_active);
+        assert_eq!(r.slots.iter().filter(|s| s.is_digit).nth(1).unwrap().current_pos, 0.0);
+
+        // Decreasing: "Rp 1.000.000" -> "Rp 900.000"
+        r.roll_formatted("Rp 900.000", false, false);
+        let dec_digits: Vec<&OdoSlotAnim> = r.slots.iter().filter(|s| s.is_digit).collect();
+        assert_eq!(dec_digits.len(), 6);
+        // Right-aligned prev '0' -> '9' rolls down from 10.0 to 9.0
+        assert_eq!(dec_digits[0].start_pos, 10.0);
+        assert_eq!(dec_digits[0].target_pos, 9.0);
+        // Stationary zero
+        assert_eq!(dec_digits[1].start_pos, 0.0);
+        assert_eq!(dec_digits[1].target_pos, 0.0);
+
+        // Reduced motion snaps immediately
+        assert!(r.tick_slots(16.0, true));
+        assert!(!r.slots_active);
+        assert_eq!(r.slots.iter().filter(|s| s.is_digit).next().unwrap().current_pos, 9.0);
+    }
+
+    #[test]
+    fn odo_slots_from_zero_and_compact_format() {
+        let mut r = KpiRollState::new(0);
+        r.roll_formatted("Rp 1,4 jt", true, true);
+        assert!(r.slots_active);
+        let digits: Vec<&OdoSlotAnim> = r.slots.iter().filter(|s| s.is_digit).collect();
+        assert_eq!(digits.len(), 2);
+        // '1': start=(1+4)%10=5, target=11
+        assert_eq!(digits[0].start_pos, 5.0);
+        assert_eq!(digits[0].target_pos, 11.0);
+        // '4': start=(4+4)%10=8, target=14
+        assert_eq!(digits[1].start_pos, 8.0);
+        assert_eq!(digits[1].target_pos, 14.0);
+        assert!(digits[1].delay_ms > digits[0].delay_ms);
+
+        // Non-digit separators and suffix stay untouched
+        assert!(r.slots.iter().any(|s| !s.is_digit && s.glyph == ','));
+        assert!(r.slots.iter().any(|s| !s.is_digit && s.glyph == 'j'));
+
+        r.tick_slots(800.0, false);
+        assert!(!r.slots_active);
+        let settled: Vec<f32> = r.slots.iter().filter(|s| s.is_digit).map(|s| s.current_pos).collect();
+        assert_eq!(settled, vec![1.0, 4.0]);
+    }
+
+    #[test]
+    fn toast_animated_enter_stack_hover_exit_and_auto_expire() {
+        let mut q = ToastQueue::default();
+        let id = q.push(0, "Info", "Pesan", "");
+        assert_eq!(q.items[0].enter_progress(), 0.0);
+        assert_eq!(q.items[0].exit_progress(), 0.0);
+        assert!(!q.items[0].exiting);
+
+        // Enter animation progresses over ENTER_MS
+        q.tick_animated(110.0, false);
+        let mid_enter = q.items[0].enter_progress();
+        assert!(mid_enter > 0.0 && mid_enter < 1.0);
+        q.tick_animated(110.0, false);
+        assert_eq!(q.items[0].enter_progress(), 1.0);
+
+        // Stack hover pauses countdown and enforces min remaining on unhover
+        q.set_stack_hovered(true);
+        let rem_before = q.items[0].remaining_ms;
+        q.tick_animated(2000.0, false);
+        assert_eq!(q.items[0].remaining_ms, rem_before);
+        q.items[0].remaining_ms = 25.0;
+        q.set_stack_hovered(false);
+        assert!(q.items[0].remaining_ms >= ToastQueue::MIN_REMAINING_AFTER_HOVER_MS);
+
+        // Auto-expire transitions into exiting phase instead of vanishing instantly
+        q.tick_animated(ToastQueue::MIN_REMAINING_AFTER_HOVER_MS + 10.0, false);
+        assert_eq!(q.items.len(), 1);
+        assert!(q.items[0].exiting);
+        q.tick_animated(ToastQueue::EXIT_MS * 0.5, false);
+        assert!(q.items[0].exit_progress() > 0.0 && q.items[0].exit_progress() < 1.0);
+        q.tick_animated(ToastQueue::EXIT_MS, false);
+        assert!(q.items.is_empty());
+
+        // begin_dismiss: graceful exit vs reduced motion immediate removal
+        let id2 = q.push(1, "Ok", "Graceful", "");
+        q.begin_dismiss(id2, false);
+        assert_eq!(q.items.len(), 1);
+        assert!(q.items[0].exiting);
+        q.tick_animated(ToastQueue::EXIT_MS + 1.0, false);
+        assert!(q.items.is_empty());
+
+        let id3 = q.push(1, "Ok", "Reduced", "");
+        q.begin_dismiss(id3, true);
+        assert!(q.items.is_empty());
+
+        // Reduced motion auto-expire removes in one tick
+        q.push(2, "Warn", "Expire", "");
+        q.tick_animated(ToastQueue::DEFAULT_MS + 10.0, true);
+        assert!(q.items.is_empty());
+        let _ = id;
+    }
+
+    #[test]
+    fn toast_push_deduplicates_identical_active_toast() {
+        let mut q = ToastQueue::default();
+        let id1 = q.push(1, "Tersimpan", "Data berhasil disimpan.", "");
+        q.tick_animated(1200.0, false);
+        assert!(q.items[0].remaining_ms < ToastQueue::DEFAULT_MS);
+
+        let id2 = q.push(1, "Tersimpan", "Data berhasil disimpan.", "");
+        q.tick_animated(400.0, false);
+        let id3 = q.push(1, "Tersimpan", "Data berhasil disimpan.", "");
+        assert_eq!(q.items.len(), 1);
+        assert_eq!(id1, id2);
+        assert_eq!(id2, id3);
+        assert!((q.items[0].remaining_ms - ToastQueue::DEFAULT_MS).abs() < 0.01);
+        assert!((q.items[0].age_ms - ToastQueue::ENTER_MS).abs() < 0.01);
+        assert!(!q.items[0].exiting);
+        assert!(!q.items[0].hovered);
+
+        // Different message pushes a separate entry
+        let id_diff = q.push(1, "Tersimpan", "Pesan berbeda.", "");
+        assert_eq!(q.items.len(), 2);
+        assert_ne!(id_diff, id1);
+
+        // Pushing after begin_dismiss (exiting) creates a new entry
+        q.begin_dismiss(id1, false);
+        assert!(q.items.iter().find(|t| t.id == id1).unwrap().exiting);
+        let id_after_exit = q.push(1, "Tersimpan", "Data berhasil disimpan.", "");
+        assert_eq!(q.items.len(), 3);
+        assert_ne!(id_after_exit, id1);
     }
 }
