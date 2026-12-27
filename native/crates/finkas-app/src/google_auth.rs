@@ -17,12 +17,14 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 const MAX_HTTP_BYTES: usize = 16 * 1024;
+const MAX_INVALID_CONNECTIONS: usize = 16;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL_SLICE: Duration = Duration::from_millis(150);
 
 pub struct GoogleLoopbackSession {
     pub auth_url: String,
     pub cancel: Arc<AtomicBool>,
+    port: u16,
     state: String,
     listener: TcpListener,
 }
@@ -42,6 +44,7 @@ impl GoogleLoopbackSession {
         Ok(Self {
             auth_url,
             cancel,
+            port,
             state,
             listener,
         })
@@ -49,6 +52,7 @@ impl GoogleLoopbackSession {
 
     pub async fn wait_for_token(self) -> Result<String, String> {
         let deadline = Instant::now() + LOGIN_TIMEOUT;
+        let mut invalid_attempts: usize = 0;
         loop {
             if self.cancel.load(Ordering::SeqCst) {
                 return Err("Login Google dibatalkan.".to_owned());
@@ -62,8 +66,15 @@ impl GoogleLoopbackSession {
                     return Err(format!("Koneksi lokal login Google terputus: {e}"));
                 }
                 Ok(Ok((stream, _peer))) => {
-                    if let Some(token) = handle_connection(stream, &self.state).await {
+                    if let Some(token) = handle_connection(stream, &self.state, self.port).await {
                         return Ok(token);
+                    }
+                    invalid_attempts += 1;
+                    if invalid_attempts >= MAX_INVALID_CONNECTIONS {
+                        return Err(
+                            "Terlalu banyak permintaan lokal tidak valid. Silakan ulangi login Google."
+                                .to_owned(),
+                        );
                     }
                 }
             }
@@ -71,7 +82,11 @@ impl GoogleLoopbackSession {
     }
 }
 
-async fn handle_connection(mut stream: TcpStream, expected_state: &str) -> Option<String> {
+async fn handle_connection(
+    mut stream: TcpStream,
+    expected_state: &str,
+    expected_port: u16,
+) -> Option<String> {
     let mut buf = Vec::with_capacity(2048);
     let mut chunk = [0u8; 1024];
     let read_deadline = Instant::now() + Duration::from_secs(2);
@@ -94,7 +109,33 @@ async fn handle_connection(mut stream: TcpStream, expected_state: &str) -> Optio
         if header_end.is_none() {
             if let Some(pos) = find_header_end(&buf) {
                 header_end = Some(pos);
-                content_len = parse_content_length(&buf[..pos]).min(MAX_HTTP_BYTES);
+                let head_preview = String::from_utf8_lossy(&buf[..pos]);
+                content_len = match parse_unique_header(&head_preview, "content-length") {
+                    HeaderLookup::Missing => 0,
+                    HeaderLookup::Duplicate => {
+                        let _ = write_html_response(
+                            &mut stream,
+                            "400 Bad Request",
+                            "Header duplikat tidak diizinkan.",
+                            false,
+                        )
+                        .await;
+                        return None;
+                    }
+                    HeaderLookup::Value(v) => match v.parse::<usize>() {
+                        Ok(len) => len.min(MAX_HTTP_BYTES),
+                        Err(_) => {
+                            let _ = write_html_response(
+                                &mut stream,
+                                "400 Bad Request",
+                                "Header Content-Length tidak valid.",
+                                false,
+                            )
+                            .await;
+                            return None;
+                        }
+                    },
+                };
             }
         }
         if let Some(end) = header_end {
@@ -127,17 +168,56 @@ async fn handle_connection(mut stream: TcpStream, expected_state: &str) -> Optio
         return None;
     }
 
-    if let Some(host) = parse_header_value(&head, "host") {
-        let h = host.to_ascii_lowercase();
-        if !h.starts_with("127.0.0.1:") && h != "127.0.0.1" {
-            let _ = write_html_response(&mut stream, "400 Bad Request", "Host lokal tidak valid.", false).await;
+    let expected_ip_host = format!("127.0.0.1:{expected_port}");
+    let expected_name_host = format!("localhost:{expected_port}");
+    match parse_unique_header(&head, "host") {
+        HeaderLookup::Value(host) => {
+            let h = host.to_ascii_lowercase();
+            if h != expected_ip_host && h != expected_name_host {
+                let _ = write_html_response(
+                    &mut stream,
+                    "400 Bad Request",
+                    "Host lokal tidak valid.",
+                    false,
+                )
+                .await;
+                return None;
+            }
+        }
+        HeaderLookup::Missing | HeaderLookup::Duplicate => {
+            let _ = write_html_response(
+                &mut stream,
+                "400 Bad Request",
+                "Header Host tidak valid atau duplikat.",
+                false,
+            )
+            .await;
             return None;
         }
     }
-    if let Some(ct) = parse_header_value(&head, "content-type") {
-        let ct_lower = ct.to_ascii_lowercase();
-        if !ct_lower.starts_with("application/x-www-form-urlencoded") {
-            let _ = write_html_response(&mut stream, "415 Unsupported Media Type", "Format permintaan tidak didukung.", false).await;
+
+    match parse_unique_header(&head, "content-type") {
+        HeaderLookup::Value(ct) => {
+            let ct_lower = ct.to_ascii_lowercase();
+            if !ct_lower.starts_with("application/x-www-form-urlencoded") {
+                let _ = write_html_response(
+                    &mut stream,
+                    "415 Unsupported Media Type",
+                    "Format permintaan tidak didukung.",
+                    false,
+                )
+                .await;
+                return None;
+            }
+        }
+        HeaderLookup::Missing | HeaderLookup::Duplicate => {
+            let _ = write_html_response(
+                &mut stream,
+                "415 Unsupported Media Type",
+                "Header Content-Type tidak valid atau duplikat.",
+                false,
+            )
+            .await;
             return None;
         }
     }
@@ -184,29 +264,29 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
         .map(|i| i + 4)
 }
 
-fn parse_header_value<'a>(head: &'a str, target: &str) -> Option<&'a str> {
-    head.lines().skip(1).find_map(|line| {
-        let (name, val) = line.split_once(':')?;
-        if name.trim().eq_ignore_ascii_case(target) {
-            Some(val.trim())
-        } else {
-            None
-        }
-    })
+enum HeaderLookup<'a> {
+    Missing,
+    Value(&'a str),
+    Duplicate,
 }
 
-fn parse_content_length(header_bytes: &[u8]) -> usize {
-    let head = String::from_utf8_lossy(header_bytes);
-    head.lines()
-        .find_map(|line| {
-            let (name, val) = line.split_once(':')?;
-            if name.trim().eq_ignore_ascii_case("content-length") {
-                val.trim().parse::<usize>().ok()
-            } else {
-                None
+fn parse_unique_header<'a>(head: &'a str, target: &str) -> HeaderLookup<'a> {
+    let mut found: Option<&'a str> = None;
+    for line in head.lines().skip(1) {
+        let Some((name, val)) = line.split_once(':') else {
+            continue;
+        };
+        if name.trim().eq_ignore_ascii_case(target) {
+            if found.is_some() {
+                return HeaderLookup::Duplicate;
             }
-        })
-        .unwrap_or(0)
+            found = Some(val.trim());
+        }
+    }
+    match found {
+        Some(v) => HeaderLookup::Value(v),
+        None => HeaderLookup::Missing,
+    }
 }
 
 fn is_valid_google_token(token: &str) -> bool {
@@ -326,7 +406,7 @@ mod tests {
         let mut s1 = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let bad_body = "token=ya29.bad&state=0000";
         let req1 = format!(
-            "POST /callback HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{bad_body}",
+            "POST /callback HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{bad_body}",
             bad_body.len()
         );
         s1.write_all(req1.as_bytes()).await.unwrap();
@@ -334,11 +414,44 @@ mod tests {
         let _ = s1.read_to_string(&mut resp1).await;
         assert!(resp1.starts_with("HTTP/1.1 400"));
 
+        // Missing Host must be rejected.
+        let mut s_no_host = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let req_no_host = format!(
+            "POST /callback HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{bad_body}",
+            bad_body.len()
+        );
+        s_no_host.write_all(req_no_host.as_bytes()).await.unwrap();
+        let mut resp_no_host = String::new();
+        let _ = s_no_host.read_to_string(&mut resp_no_host).await;
+        assert!(resp_no_host.starts_with("HTTP/1.1 400"));
+
+        // Missing Content-Type must be rejected with 415.
+        let mut s_no_ct = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let req_no_ct = format!(
+            "POST /callback HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{bad_body}",
+            bad_body.len()
+        );
+        s_no_ct.write_all(req_no_ct.as_bytes()).await.unwrap();
+        let mut resp_no_ct = String::new();
+        let _ = s_no_ct.read_to_string(&mut resp_no_ct).await;
+        assert!(resp_no_ct.starts_with("HTTP/1.1 415"));
+
+        // Duplicate Host header must be rejected.
+        let mut s_dup = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let req_dup = format!(
+            "POST /callback HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nHost: evil.example\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{bad_body}",
+            bad_body.len()
+        );
+        s_dup.write_all(req_dup.as_bytes()).await.unwrap();
+        let mut resp_dup = String::new();
+        let _ = s_dup.read_to_string(&mut resp_dup).await;
+        assert!(resp_dup.starts_with("HTTP/1.1 400"));
+
         // Then send valid state + token.
         let mut s2 = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
         let ok_body = format!("token=ya29.valid_token_123&state={state}");
         let req2 = format!(
-            "POST /callback HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: {}\r\n\r\n{ok_body}",
+            "POST /callback HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{ok_body}",
             ok_body.len()
         );
         s2.write_all(req2.as_bytes()).await.unwrap();
@@ -348,5 +461,27 @@ mod tests {
 
         let received = waiter.await.unwrap().unwrap();
         assert_eq!(received, "ya29.valid_token_123");
+    }
+
+    #[tokio::test]
+    async fn loopback_aborts_after_too_many_invalid_connections() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let session = GoogleLoopbackSession::bind("https://finkas.vercel.app", cancel)
+            .await
+            .unwrap();
+        let port = session.listener.local_addr().unwrap().port();
+        let waiter = tokio::spawn(async move { session.wait_for_token().await });
+
+        for _ in 0..MAX_INVALID_CONNECTIONS {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let req = format!("GET /nope HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+            s.write_all(req.as_bytes()).await.unwrap();
+            let mut resp = String::new();
+            let _ = s.read_to_string(&mut resp).await;
+            assert!(resp.starts_with("HTTP/1.1 404"));
+        }
+
+        let err = waiter.await.unwrap().unwrap_err();
+        assert!(err.contains("Terlalu banyak permintaan"));
     }
 }

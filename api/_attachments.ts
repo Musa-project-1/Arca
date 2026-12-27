@@ -10,11 +10,14 @@
  *
  * Allowed file formats: JPEG, PNG, WebP, PDF up to 512 KiB.
  */
-import type { FirestoreHeaders } from '../src/types/finkas.d.ts';
+import type { FirestoreDoc, FirestoreHeaders } from '../src/types/finkas.d.ts';
 import { Buffer } from 'node:buffer';
+import zlib from 'node:zlib';
 import type { GroupWriteHandler } from './_group-write.ts';
 import path from 'node:path';
 import {
+  FIRESTORE_BASE,
+  decodeFields,
   docName,
   encodeFields,
   fsCommit,
@@ -123,13 +126,106 @@ export function detectFileSignature(buffer: Buffer): 'image/jpeg'|'image/png'|'i
   return null;
 }
 
-/** Reject PDFs containing active JavaScript or external action dictionary keys. */
-export function hasDangerousPdfContent(buffer: Buffer): boolean {
-  const text = buffer.toString('latin1');
-  const normalizedNames = text.replace(/\/[A-Za-z0-9_#]+/g, (token) =>
+const DANGEROUS_PDF_RE =
+  /\/(?:JavaScript|JS|OpenAction|AA|Launch|RichMedia|SubmitForm|EmbeddedFiles?|GoToE|GoToR|GoTo3DView|XFA|ImportData)(?:$|[\s/<>\[\]()%])/i;
+const OBFUSCATING_PDF_FILTER_RE =
+  /\/(?:ASCII85Decode|ASCII85|A85|ASCIIHexDecode|ASCIIHex|AHx|LZWDecode|LZW|RunLengthDecode|RL|Crypt)(?:$|[\s/<>\[\]()%])/i;
+const FLATE_PDF_FILTER_RE = /\/Fl(?:ateDecode)?(?:$|[\s/<>\[\]()%])/i;
+const IMAGE_PDF_FILTER_RE =
+  /^\/(?:DCTDecode|DCT|JPXDecode|CCITTFaxDecode|CCF|JBIG2Decode)$/i;
+const OBJ_STM_RE = /\/ObjStm(?:$|[\s/<>\[\]()%])/i;
+const MAX_FLATE_STREAMS = 64;
+const MAX_PDF_INFLATED_BYTES = 2 * 1024 * 1024;
+
+function normalizePdfNames(text: string): string {
+  return text.replace(/\/[A-Za-z0-9_#]+/g, (token) =>
     token.replace(/#([0-9a-fA-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
   );
-  return /\/(?:JavaScript|JS|OpenAction|AA|Launch|RichMedia|SubmitForm|EmbeddedFile|GoToE|GoToR)(?:$|[\s/<>\[\]()%])/i.test(normalizedNames);
+}
+
+function hasDangerousPdfTokens(text: string): boolean {
+  return DANGEROUS_PDF_RE.test(normalizePdfNames(text));
+}
+
+function hasUnsupportedPdfFilter(dictHeader: string): boolean {
+  const normalized = normalizePdfNames(dictHeader);
+  if (OBFUSCATING_PDF_FILTER_RE.test(normalized)) return true;
+
+  const filterArrayMatch = /\/Filter\s*\[([^\]]*)\]/i.exec(normalized);
+  if (filterArrayMatch) {
+    const filters = filterArrayMatch[1].match(/\/[A-Za-z0-9_]+/g) || [];
+    if (filters.length > 1) {
+      const hasFlateOrObjStm =
+        filters.some((f) => /^\/Fl(?:ateDecode)?$/i.test(f)) || OBJ_STM_RE.test(normalized);
+      const hasNonImageNonFlate = filters.some(
+        (f) => !IMAGE_PDF_FILTER_RE.test(f) && !/^\/Fl(?:ateDecode)?$/i.test(f)
+      );
+      if (hasFlateOrObjStm && hasNonImageNonFlate) return true;
+    }
+  }
+  return false;
+}
+
+/** Reject PDFs containing active JavaScript, embedded files, XFA, or external action dictionary keys.
+ * Also inspects up to 64 FlateDecode streams safely with a strict output cap and fails closed
+ * on overflow, obfuscating/unsupported filters, or incomplete stream inspection. */
+export function hasDangerousPdfContent(buffer: Buffer): boolean {
+  const text = buffer.toString('latin1');
+  if (hasDangerousPdfTokens(text)) return true;
+
+  let searchOffset = 0;
+  let inspectedStreams = 0;
+  while (true) {
+    const streamIdx = text.indexOf('stream', searchOffset);
+    if (streamIdx === -1) break;
+
+    let dataStart = streamIdx + 6;
+    if (text[dataStart] === '\r' && text[dataStart + 1] === '\n') {
+      dataStart += 2;
+    } else if (text[dataStart] === '\n') {
+      dataStart += 1;
+    } else {
+      searchOffset = dataStart;
+      continue;
+    }
+
+    const endStreamIdx = text.indexOf('endstream', dataStart);
+    if (endStreamIdx === -1) return true;
+
+    let dataEnd = endStreamIdx;
+    if (dataEnd > dataStart && text[dataEnd - 1] === '\n') {
+      dataEnd -= 1;
+      if (dataEnd > dataStart && text[dataEnd - 1] === '\r') dataEnd -= 1;
+    }
+
+    const dictHeader = text.slice(Math.max(0, streamIdx - 512), streamIdx);
+    if (hasUnsupportedPdfFilter(dictHeader)) return true;
+
+    const isFlate = FLATE_PDF_FILTER_RE.test(normalizePdfNames(dictHeader));
+    searchOffset = endStreamIdx + 9;
+    if (!isFlate || dataEnd <= dataStart) continue;
+
+    inspectedStreams += 1;
+    if (inspectedStreams > MAX_FLATE_STREAMS) return true;
+
+    const rawStream = buffer.subarray(dataStart, dataEnd);
+    let inflated: Buffer | null = null;
+    try {
+      inflated = zlib.inflateSync(rawStream, { maxOutputLength: MAX_PDF_INFLATED_BYTES });
+    } catch {
+      try {
+        inflated = zlib.inflateRawSync(rawStream, { maxOutputLength: MAX_PDF_INFLATED_BYTES });
+      } catch {
+        return true;
+      }
+    }
+
+    if (!inflated || hasDangerousPdfTokens(inflated.toString('latin1'))) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /** Sanitize a filename to avoid path traversal and invalid characters. */
@@ -435,6 +531,34 @@ export async function readAttachment(gid: string, payload: ProofRequest, headers
   return ok('Bukti transaksi berhasil dimuat.', formatStoredProof(idTransaksi, proof, true));
 }
 
+const PROOF_METADATA_MASK = ['groupId', 'idTransaksi', 'name', 'type', 'size', 'uploadedAt'];
+
+async function listProofMetadataOnly(colPath: string, headers: FirestoreHeaders): Promise<Array<{name: string, fields: Record<string, any>}>> {
+  const maskQuery = PROOF_METADATA_MASK.map((f) => `mask.fieldPaths=${encodeURIComponent(f)}`).join('&');
+  const docs: Array<{name: string, fields: Record<string, any>}> = [];
+  let pageToken = '';
+  for (let page = 0; page < 40; page += 1) {
+    const query = `?pageSize=300&${maskQuery}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    const res = await fetch(`${FIRESTORE_BASE}/${colPath}${query}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000)
+    });
+    if (!res.ok) {
+      throw new Error(`Gagal membaca koleksi (${res.status}).`);
+    }
+    const json = await res.json();
+    (json.documents || []).forEach((doc: FirestoreDoc) => {
+      docs.push({ name: doc.name || '', fields: decodeFields(doc.fields) });
+    });
+    pageToken = json.nextPageToken || '';
+    if (!pageToken) break;
+  }
+  if (pageToken) {
+    throw new Error(`Koleksi melebihi batas 40 halaman: ${colPath}`);
+  }
+  return docs;
+}
+
 /** Export attachments for a group (Admin only), bounded under Vercel's payload limit.
  * Supports optional pagination (`offset`, `limit`) and `metadataOnly`. */
 export async function exportAttachments(
@@ -442,18 +566,21 @@ export async function exportAttachments(
   headers: FirestoreHeaders,
   options: { offset?: unknown; limit?: unknown; metadataOnly?: unknown } = {}
 ): Promise<{status: boolean, message: string, data?: object|null, payloadTooLarge?: boolean}> {
-  const docs = await fsListAll(col(gid, PROOFS_COLLECTION), headers);
+  const metadataOnly = Boolean(options?.metadataOnly);
+  const colPath = col(gid, PROOFS_COLLECTION);
+  const docs = metadataOnly
+    ? await listProofMetadataOnly(colPath, headers)
+    : await fsListAll(colPath, headers);
   const scoped = docs
     .filter((doc) => !doc.fields?.groupId || doc.fields.groupId === gid)
     .map((doc) => {
       const f = doc.fields || {};
       const docId = doc.name.split('/').pop() || '';
-      return formatStoredProof(docId, f, !Boolean(options?.metadataOnly));
+      return formatStoredProof(docId, f, !metadataOnly);
     })
     .sort((a, b) => a.idTransaksi.localeCompare(b.idTransaksi));
 
   const hasPaging = options?.offset !== undefined || options?.limit !== undefined;
-  const metadataOnly = Boolean(options?.metadataOnly);
 
   if (!hasPaging) {
     let totalBytes = 128;

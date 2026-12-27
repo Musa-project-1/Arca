@@ -92,8 +92,7 @@ test('restoreSnapshot writes before deleting and only prunes stale documents (no
       }
       if (options.method === 'POST' && urlStr.includes(':commit')) {
         const body = JSON.parse(options.body);
-        const isDelete = body.writes?.[0]?.delete !== undefined;
-        events.push({ kind: isDelete ? 'delete' : 'write', names: body.writes.map((w) => w.delete || w.update?.name) });
+        events.push(body.writes || []);
         return { ok: true, status: 200, json: async () => ({ writeResults: [{}] }) };
       }
       return { ok: true, status: 200, json: async () => ({}) };
@@ -110,15 +109,16 @@ test('restoreSnapshot writes before deleting and only prunes stale documents (no
 
     const result = await restoreSnapshot(GID, payload, { Authorization: 'Bearer test' });
     assert.equal(result.status, true);
+    assert.equal(events.length, 1, 'small restore must commit atomically in a single fsCommit');
 
-    // The upsert for a collection must be committed before its prune delete.
-    const firstWriteIdx = events.findIndex((e) => e.kind === 'write');
-    const firstDeleteIdx = events.findIndex((e) => e.kind === 'delete');
+    const writes = events[0];
+    const firstWriteIdx = writes.findIndex((w) => w.update !== undefined);
+    const firstDeleteIdx = writes.findIndex((w) => w.delete !== undefined);
     assert.ok(firstWriteIdx !== -1, 'at least one write must happen');
-    assert.ok(firstWriteIdx < firstDeleteIdx || firstDeleteIdx === -1, 'writes must precede deletes');
+    assert.ok(firstWriteIdx < firstDeleteIdx, 'writes must precede deletes');
 
     // Only the stale ANG-OLD is deleted; the kept ANG-1 is never deleted.
-    const deletedNames = events.filter((e) => e.kind === 'delete').flatMap((e) => e.names);
+    const deletedNames = writes.filter((w) => w.delete !== undefined).map((w) => w.delete);
     assert.ok(deletedNames.some((n) => n.includes('ANG-OLD')), 'stale doc ANG-OLD must be pruned');
     assert.ok(!deletedNames.some((n) => n.includes('/anggota/ANG-1')), 'kept doc ANG-1 must never be deleted');
   } finally {
@@ -220,4 +220,45 @@ test('restoreSnapshot splits large attachment commits below 4 MiB byte budget (S
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('F-05: validateSnapshot rejects future kasStart and dangling category/member references', async () => {
+  const { validateSnapshot } = await import('../api/_write-snapshot.ts');
+
+  const future = validateSnapshot({
+    anggota: [],
+    kategori: [],
+    transaksi: [],
+    kasStart: '12-2099'
+  });
+  assert.equal(future.valid, false);
+  assert.match(future.error, /melewati bulan berjalan/i);
+
+  const danglingKat = validateSnapshot({
+    anggota: [{ ID_Anggota: 'ANG-1', Nama_Anggota: 'Budi' }],
+    kategori: [],
+    transaksi: [{
+      ID_Transaksi: 'TRX-1',
+      Nominal: 10000,
+      Tipe_Arus: 'Masuk',
+      ID_Kategori: 'KAT-MISSING',
+      ID_Anggota: 'ANG-1'
+    }]
+  });
+  assert.equal(danglingKat.valid, false);
+  assert.match(danglingKat.error, /KAT-MISSING/);
+
+  const danglingAng = validateSnapshot({
+    anggota: [],
+    kategori: [{ ID_Kategori: 'KAT-1', Nama_Kategori: 'Iuran', Tipe: 'Masuk' }],
+    transaksi: [{
+      ID_Transaksi: 'TRX-1',
+      Nominal: 10000,
+      Tipe_Arus: 'Masuk',
+      ID_Kategori: 'KAT-1',
+      ID_Anggota: 'ANG-MISSING'
+    }]
+  });
+  assert.equal(danglingAng.valid, false);
+  assert.match(danglingAng.error, /ANG-MISSING/);
 });

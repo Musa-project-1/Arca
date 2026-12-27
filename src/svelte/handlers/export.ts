@@ -38,10 +38,10 @@ export const cetakStruk = (idTrx: string) => {
   if (isNativeApp()) return previewNativePrint('Struk Transaksi', html);
   const pw = window.open('', '_blank', 'width=400,height=600');
   if (!pw) return showToast('Izinkan pop-up untuk mencetak bukti transaksi.', 'warning');
+  try { pw.opener = null; } catch (_) {}
   pw.document.open();
   pw.document.write(html);
   pw.document.close();
-  try { pw.opener = null; } catch (_) {}
   pw.focus();
   pw.addEventListener('afterprint', () => {
     try { pw.close(); } catch (_) {}
@@ -95,10 +95,10 @@ export const cetakLaporanTahunan = () => {
   if (isNativeApp()) return previewNativePrint(`Laporan Rekap Iuran ${safeYear}`, html);
   const pw = window.open('', '_blank');
   if (!pw) return showToast('Izinkan pop-up untuk mencetak laporan rekap.', 'warning');
+  try { pw.opener = null; } catch (_) {}
   pw.document.open();
   pw.document.write(html);
   pw.document.close();
-  try { pw.opener = null; } catch (_) {}
   pw.focus();
   pw.addEventListener('afterprint', () => {
     try { pw.close(); } catch (_) {}

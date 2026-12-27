@@ -346,3 +346,93 @@ test('missing group rejects PIN access and routes admin login audits to utama', 
   assert.equal(audits[0].fields.Detail.stringValue, `Percobaan gagal dari unknown (grup tidak ditemukan: ${groupId})`);
   for (const { path } of audits) assert.match(path, /\/documents\/groups\/utama\/audit_log\//);
 });
+
+test('F-03: 25 failed group-scoped logins do not lock out master admin login', async (t) => {
+  const { createHash } = await import('node:crypto');
+  const { encodeFields, decodeFields } = await import('../api/_sa.ts');
+  const masterPassword = 'super-secret-master-pw';
+  const groupPassword = 'group-secret-pw';
+  const rateLimits = new Map();
+  const keyFor = (url) => new URL(url).pathname.split('/').pop();
+
+  dynamicFetchMock = async (url, opts) => {
+    const pathname = new URL(url).pathname;
+    if (pathname.includes('/_ratelimit/')) {
+      const k = keyFor(url);
+      if (opts?.method === 'DELETE') {
+        rateLimits.delete(k);
+        return Response.json({});
+      }
+      const existing = rateLimits.get(k);
+      if (!existing) return Response.json({}, { status: 404 });
+      return Response.json({ fields: encodeFields(existing) });
+    }
+    if (pathname.endsWith(':commit') && opts?.method === 'POST') {
+      const body = JSON.parse(opts.body || '{}');
+      for (const w of body.writes || []) {
+        const k = w.update?.name?.split('/').pop();
+        if (k) rateLimits.set(k, decodeFields(w.update.fields));
+      }
+      return Response.json({ writeResults: (body.writes || []).map(() => ({})) });
+    }
+    if (pathname.endsWith('/documents/groups/GRP-BOGUS')) return Response.json({}, { status: 404 });
+    if (pathname.endsWith('/documents/groups/GRP-REAL')) {
+      return Response.json({ fields: { nama: { stringValue: 'Real Group' } } });
+    }
+    if (pathname.endsWith('/documents/groups/GRP-REAL/private/config')) {
+      return Response.json({
+        fields: {
+          admin_password_hash: { stringValue: legacyDigest(groupPassword, 'finkas-admin:GRP-REAL') },
+          admin_email: { stringValue: 'gadmin@example.com' }
+        }
+      });
+    }
+    if (pathname.endsWith('/documents/settings/app_config')) {
+      return Response.json({
+        fields: {
+          admin_password_hash: { stringValue: legacyDigest(masterPassword) },
+          superadmin_emails: { arrayValue: { values: [{ stringValue: 'owner@example.com' }] } }
+        }
+      });
+    }
+    if (pathname.includes('/audit_log/')) return Response.json({});
+  };
+  t.after(() => { dynamicFetchMock = null; });
+
+  // 25 failed attempts against bogus groupId from varying IPs
+  for (let i = 0; i < 25; i += 1) {
+    const r = mockRes();
+    await loginHandler({
+      method: 'POST',
+      headers: { 'x-real-ip': `198.51.100.${i + 1}` },
+      body: { groupId: 'GRP-BOGUS', password: 'wrong-password' }
+    }, r);
+    assert.ok(r.statusCode === 401 || r.statusCode === 429);
+  }
+
+  // Confirm masterIdKey was NOT penalized at all
+  const masterIdHash = createHash('sha256').update('login-id:master').digest('hex').slice(0, 32);
+  assert.equal(rateLimits.has(masterIdHash), false, 'login-id:master must not be penalized by group-scoped failures');
+
+  // Master login still succeeds immediately
+  const masterRes = mockRes();
+  await loginHandler({
+    method: 'POST',
+    headers: { 'x-real-ip': '203.0.113.200' },
+    body: { password: masterPassword }
+  }, masterRes);
+  assert.equal(masterRes.statusCode, 200);
+  assert.equal(masterRes.body.data.isSuperAdmin, true);
+
+  // Even when masterIdKey IS locked, a valid group admin login still succeeds
+  rateLimits.set(masterIdHash, { count: 25, until: Date.now() + 60_000 });
+  const groupRes = mockRes();
+  await loginHandler({
+    method: 'POST',
+    headers: { 'x-real-ip': '203.0.113.201' },
+    body: { groupId: 'GRP-REAL', email: 'gadmin@example.com', password: groupPassword }
+  }, groupRes);
+  assert.equal(groupRes.statusCode, 200);
+  assert.equal(groupRes.body.data.isAdmin, true);
+  assert.equal(groupRes.body.data.isSuperAdmin, false);
+});

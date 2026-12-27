@@ -240,8 +240,8 @@ export const restoreJSONBackup = (file: File) => {
       if (safeAttachments.length > 10000) {
         return showToast('File backup melebihi batas maksimum lampiran (10.000).', 'error');
       }
-      if (safeOperations.length > 20000) {
-        return showToast('File backup melebihi batas maksimum riwayat operasi (20.000).', 'error');
+      if (safeOperations.length > 12000) {
+        return showToast('File backup melebihi batas maksimum riwayat operasi (12.000).', 'error');
       }
 
       const invalidAnggota = anggota.some((a) => !isPlainRecord(a) || !(

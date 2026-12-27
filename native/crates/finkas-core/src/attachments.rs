@@ -9,6 +9,10 @@ use crate::models::BuktiMeta;
 use crate::session::{ApiResult, FinkasClient};
 
 pub const MAX_ATTACHMENT_SIZE_BYTES: usize = 512 * 1024;
+pub const MAX_DOWNLOAD_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_DOWNLOAD_BASE64_LEN: usize = MAX_DOWNLOAD_ATTACHMENT_BYTES.div_ceil(3) * 4;
+const MAX_IMAGE_DIMENSION: u32 = 8192;
+const MAX_IMAGE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
 
 pub const ALLOWED_MIME_TYPES: [&str; 4] = [
     "image/jpeg",
@@ -149,14 +153,23 @@ pub fn compress_attachment_bytes(
         return (filename.to_owned(), mime.to_owned(), bytes.to_vec());
     }
 
-    let Ok(format) = image::guess_format(bytes) else {
+    let mut reader = match image::ImageReader::new(Cursor::new(bytes)).with_guessed_format() {
+        Ok(r) => r,
+        Err(_) => return (filename.to_owned(), mime.to_owned(), bytes.to_vec()),
+    };
+    let Some(format) = reader.format() else {
         return (filename.to_owned(), mime.to_owned(), bytes.to_vec());
     };
     if !matches!(format, ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP) {
         return (filename.to_owned(), mime.to_owned(), bytes.to_vec());
     }
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
+    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
+    limits.max_alloc = Some(MAX_IMAGE_ALLOC_BYTES);
+    reader.limits(limits);
 
-    let Ok(img) = image::load_from_memory(bytes) else {
+    let Ok(img) = reader.decode() else {
         return (filename.to_owned(), mime.to_owned(), bytes.to_vec());
     };
 
@@ -317,6 +330,16 @@ pub async fn download_attachment(
                 .chars()
                 .filter(|c| !c.is_whitespace())
                 .collect();
+            if clean_b64.len() > MAX_DOWNLOAD_BASE64_LEN {
+                return ApiResult {
+                    status: false,
+                    http_status: 413,
+                    message: "Ukuran bukti transaksi melebihi batas maksimal 10 MB.".to_owned(),
+                    unauthorized: false,
+                    updated_at: None,
+                    data: None,
+                };
+            }
             let Ok(bytes) = BASE64.decode(clean_b64.as_bytes()) else {
                 return ApiResult {
                     status: false,
@@ -327,6 +350,16 @@ pub async fn download_attachment(
                     data: None,
                 };
             };
+            if bytes.len() > MAX_DOWNLOAD_ATTACHMENT_BYTES {
+                return ApiResult {
+                    status: false,
+                    http_status: 413,
+                    message: "Ukuran bukti transaksi melebihi batas maksimal 10 MB.".to_owned(),
+                    unauthorized: false,
+                    updated_at: None,
+                    data: None,
+                };
+            }
             let name = sanitize_attachment_filename(
                 data["name"].as_str().unwrap_or_default(),
                 "bukti-transaksi",
@@ -441,5 +474,35 @@ mod tests {
         assert_eq!(out_name, "struk.jpg");
         assert_eq!(out_mime, "image/jpeg");
         assert!(out_bytes.len() <= target, "got {} bytes", out_bytes.len());
+    }
+
+    #[test]
+    fn compress_returns_original_for_invalid_or_oversized_dimensions() {
+        // Minimal PNG header claiming 16384x16384 (exceeds MAX_IMAGE_DIMENSION=8192).
+        let mut fake_png = vec![
+            0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, // signature
+            0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D', b'R', // IHDR len + type
+            0x00, 0x00, 0x40, 0x00, // width = 16384
+            0x00, 0x00, 0x40, 0x00, // height = 16384
+            0x08, 0x02, 0x00, 0x00, 0x00, // bit depth, RGB, compression, filter, interlace
+            0x00, 0x00, 0x00, 0x00, // dummy CRC
+        ];
+        fake_png.resize(64, 0);
+        let (n, m, b) = compress_attachment_bytes("huge.png", "image/png", &fake_png, 32);
+        assert_eq!(n, "huge.png");
+        assert_eq!(m, "image/png");
+        assert_eq!(b, fake_png);
+
+        let garbage = vec![0xff, 0xd8, 0xff, 0xe0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        let (gn, gm, gb) = compress_attachment_bytes("bad.jpg", "image/jpeg", &garbage, 4);
+        assert_eq!(gn, "bad.jpg");
+        assert_eq!(gm, "image/jpeg");
+        assert_eq!(gb, garbage);
+    }
+
+    #[test]
+    fn download_base64_limit_matches_10_mib_cap() {
+        assert_eq!(MAX_DOWNLOAD_ATTACHMENT_BYTES, 10 * 1024 * 1024);
+        assert_eq!(MAX_DOWNLOAD_BASE64_LEN, (10 * 1024 * 1024_usize).div_ceil(3) * 4);
     }
 }

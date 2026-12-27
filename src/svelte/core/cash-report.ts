@@ -307,12 +307,14 @@ export const buildMonthlyCashReport = (state: Pick<AppState, 'transaksi'> & Part
     // Future transactions (> targetYearMonth) are deliberately ignored
   }
 
-  // Deterministic sorting: chronological by epochMs ascending, then ID_Transaksi ascending
+  // Deterministic sorting: chronological by epochMs ascending, then ID_Transaksi ascending (code-unit order matching Rust)
   currentDetails.sort((a, b) => {
     if (a.epochMs !== b.epochMs) {
       return a.epochMs - b.epochMs;
     }
-    return String(a.id || '').localeCompare(String(b.id || ''));
+    const idA = String(a.id || '');
+    const idB = String(b.id || '');
+    return idA < idB ? -1 : idA > idB ? 1 : 0;
   });
 
   // Calculate cumulative running balance for each detail item
@@ -353,12 +355,13 @@ export const escapeCsvFormula = (value: unknown, isNumeric: boolean = false): st
     return Number.isFinite(num) ? String(num) : '""';
   }
   let str = String(value);
-  // Neutralize spreadsheet formula triggers (=, +, -, @, tab, cr, lf) at cell start
-  if (/^\s*[=+\-@\t\r\n]/.test(str)) {
+  // Neutralize spreadsheet formula triggers (=, +, -, @, tab, cr, lf) at cell start,
+  // including when preceded by whitespace or a UTF-8 BOM (\uFEFF).
+  if (/^[\s\uFEFF]*[=+\-@\t\r\n]/.test(str)) {
     str = "'" + str;
   }
   // Neutralize formula triggers immediately following embedded CR/LF inside multiline cells
-  str = str.replace(/([\r\n]+)([ ]*[=+\-@\t])/g, "$1'$2");
+  str = str.replace(/([\r\n]+)([ \uFEFF]*[=+\-@\t])/g, "$1'$2");
   return '"' + str.replace(/"/g, '""') + '"';
 };
 

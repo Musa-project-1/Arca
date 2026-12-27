@@ -17,11 +17,14 @@ import {
   FIRESTORE_BASE,
   decodeFields,
   encodeFields,
+  fsCommit,
   fsListAll,
-  fsPatch
+  fsPatch,
+  resourceName
 } from './_sa.ts';
 import {
   CATEGORIES_COLLECTION,
+  MAX_BATCH_COMMIT_BYTES,
   MEMBERS_COLLECTION,
   TRANSACTIONS_COLLECTION,
   col,
@@ -55,7 +58,34 @@ import {
 } from './_transaction-idempotency.ts';
 
 export const MAX_SNAPSHOT_OPERATIONS = 12000;
+export const RESTORE_IN_PROGRESS_TTL_MS = 5 * 60_000;
+const MAX_COMMIT_WRITES = 500;
 const FORBIDDEN_SNAPSHOT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** Returns true when a multi-batch snapshot restore is actively running on the group,
+ * auto-expiring after RESTORE_IN_PROGRESS_TTL_MS so a crashed invocation cannot lock a group. */
+export function isGroupRestoreInProgress(
+  groupInfo: Record<string, any> | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (groupInfo?.restoreInProgress !== true) return false;
+  const startedAt = Number(groupInfo.restoreInProgressAt);
+  if (!Number.isFinite(startedAt) || startedAt <= 0) return true;
+  return nowMs - startedAt < RESTORE_IN_PROGRESS_TTL_MS;
+}
+
+/** Current year and month in WIB (UTC+7) so snapshot kasStart matches setKasStart. */
+function currentWibPeriod(): { year: number; month: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit'
+  }).formatToParts(new Date());
+  return {
+    year: Number(parts.find((p) => p.type === 'year')?.value),
+    month: Number(parts.find((p) => p.type === 'month')?.value)
+  };
+}
 
 const hasForbiddenObjectKeys = (obj: unknown): string | null => {
   if (!obj || typeof obj !== 'object') return null;
@@ -204,6 +234,11 @@ export function validateSnapshot(raw: Record<string, unknown> & {data?: Record<s
       return { valid: false, error: 'Format awal kas di snapshot tidak valid (harus MM-YYYY tahun 2000–2100).' };
     }
     rawKasStart = String(rawKasStartInput).trim();
+    const [mm, yyyy] = rawKasStart.split('-').map(Number);
+    const wib = currentWibPeriod();
+    if (yyyy > wib.year || (yyyy === wib.year && mm > wib.month)) {
+      return { valid: false, error: 'Awal kas di snapshot tidak boleh melewati bulan berjalan.' };
+    }
   }
 
   const rawMonthlyFeeInput = data.monthlyFee ?? raw.monthlyFee;
@@ -283,6 +318,12 @@ export function validateSnapshot(raw: Record<string, unknown> & {data?: Record<s
         return { valid: false, error: `Snapshot mengandung operationId transaksi tidak valid pada ${id}.` };
       }
       validatedOpId = parsedOp.id;
+    }
+    if (!seenKat.has(parsed.idKategori)) {
+      return { valid: false, error: `Transaksi ${id} merujuk kategori yang tidak ada dalam snapshot: ${parsed.idKategori}` };
+    }
+    if (parsed.idAnggota !== '-' && !seenMember.has(parsed.idAnggota)) {
+      return { valid: false, error: `Transaksi ${id} merujuk anggota yang tidak ada dalam snapshot: ${parsed.idAnggota}` };
     }
     seenTrx.add(id);
     normalizedParsedTrx.push({ raw: t, id, nominal: parsed.nominal, opId: validatedOpId });
@@ -669,13 +710,6 @@ export async function restoreSnapshot(gid: string, payload: Record<string, any> 
     };
   });
 
-  // Upsert all collections before pruning any stale documents.
-  await commitWritesInBatches(anggotaWrites, headers);
-  await commitWritesInBatches(kategoriWrites, headers);
-  await commitWritesInBatches(attachmentWrites, headers);
-  await commitWritesInBatches(operationWrites, headers);
-  await commitWritesInBatches(transaksiWrites, headers);
-
   const staleDeletes: FirestoreWrite[] = [
     ...existingAnggota.filter((doc) => !anggotaIds.has(idOf(doc))),
     ...existingKategori.filter((doc) => !kategoriIds.has(idOf(doc))),
@@ -684,13 +718,56 @@ export async function restoreSnapshot(gid: string, payload: Record<string, any> 
     ...existingTransaksi.filter((doc) => !transaksiIds.has(idOf(doc)))
   ].map((doc) => ({ delete: doc.name }));
 
-  await commitWritesInBatches(staleDeletes, headers);
-
   // Restoring a cash ledger across groups must retain the target group's transfer account.
   const settings: Record<string, any> = { skippedMonths, kasStart: kasStart || '' };
   if (monthlyFee !== undefined) settings.monthlyFee = monthlyFee;
   if (paymentAccount && sourceGid === gid) settings.paymentAccount = paymentAccount;
-  await fsPatch(settingsDoc(gid), settings, headers, Object.keys(settings));
+  const settingsWrite: FirestoreWrite = {
+    update: { name: resourceName(settingsDoc(gid)), fields: encodeFields(settings) },
+    updateMask: { fieldPaths: Object.keys(settings) }
+  };
+
+  const allWrites: FirestoreWrite[] = [
+    ...anggotaWrites,
+    ...kategoriWrites,
+    ...attachmentWrites,
+    ...operationWrites,
+    ...transaksiWrites,
+    ...staleDeletes,
+    settingsWrite
+  ];
+
+  const canSingleCommit =
+    allWrites.length <= MAX_COMMIT_WRITES &&
+    Buffer.byteLength(JSON.stringify({ writes: allWrites }), 'utf8') <= MAX_BATCH_COMMIT_BYTES;
+
+  if (canSingleCommit) {
+    await fsCommit(allWrites, headers);
+  } else {
+    // Upsert all collections before pruning any stale documents, flagging restoreInProgress.
+    await fsPatch(
+      groupDoc(gid),
+      { restoreInProgress: true, restoreInProgressAt: Date.now() },
+      headers,
+      ['restoreInProgress', 'restoreInProgressAt']
+    );
+    try {
+      await commitWritesInBatches(anggotaWrites, headers);
+      await commitWritesInBatches(kategoriWrites, headers);
+      await commitWritesInBatches(attachmentWrites, headers);
+      await commitWritesInBatches(operationWrites, headers);
+      await commitWritesInBatches(transaksiWrites, headers);
+      await commitWritesInBatches(staleDeletes, headers);
+      await fsPatch(settingsDoc(gid), settings, headers, Object.keys(settings));
+    } finally {
+      await fsPatch(
+        groupDoc(gid),
+        { restoreInProgress: false, restoreInProgressAt: 0 },
+        headers,
+        ['restoreInProgress', 'restoreInProgressAt']
+      ).catch((err) => console.error('[finkas] Failed to clear restoreInProgress:', err?.message));
+    }
+  }
 
   await writeAuditLog(
     gid,

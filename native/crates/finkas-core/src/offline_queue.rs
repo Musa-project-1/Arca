@@ -9,7 +9,9 @@ pub struct OfflineQueue(Connection);
 impl OfflineQueue {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut db = Connection::open(path)?;
-        db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
+        db.execute_batch(
+            "PRAGMA busy_timeout = 5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;",
+        )?;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS offline_queue (

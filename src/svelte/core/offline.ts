@@ -8,6 +8,7 @@ import {
   openOfflineDB,
   addOfflineItem,
   getOfflineItems,
+  updateOfflineItem,
   deleteOfflineItem
 } from './offline-store';
 
@@ -27,6 +28,7 @@ export const OFFLINE_QUEUEABLE_ACTIONS = new Set([
   'tambahTransaksiMassal',
   'editTransaksi',
   'hapusTransaksi',
+  'hapusTransaksiMassal',
   'tambahAnggota',
   'hapusAnggota',
   'updateStatusAnggota',
@@ -114,16 +116,45 @@ export const emitQueueStatus = async (groupId?: string, queueState: 'idle' | 'qu
   return pendingCount;
 };
 
-/** Delete a single queued item and notify listeners of updated count. */
-export const deleteOfflineTransaction = async (id: number, expectedGroupId: string = ''): Promise<boolean> => {
-  if (!getIsAdminSession()) return false;
+/** Verify a queued item exists, matches expectedGroupId (when provided),
+ * and matches current initiatorScope (for items that carry one; legacy items
+ * without initiatorScope remain manageable by any admin in the group). */
+const findAuthorizedQueueItem = async (id: number, expectedGroupId: string = '') => {
+  if (!getIsAdminSession()) return null;
   const guardGid = normalizeGroupId(expectedGroupId);
-  if (guardGid) {
-    const { items } = await getGroupOfflineTransactions(guardGid);
-    if (!items.some((item) => item.id === id)) return false;
+  const allItems = await getOfflineItems();
+  const target = allItems.find((item) => item.id === id);
+  if (!target) return null;
+  const itemGid = normalizeGroupId(target?.payload?.groupId);
+  if (guardGid && itemGid !== guardGid) return null;
+  const itemScope = target.initiatorScope;
+  if (typeof itemScope === 'string' && itemScope.length > 0) {
+    const scopeGid = guardGid || itemGid || normalizeGroupId(getActiveGroupId());
+    const currentScope = await computeInitiatorScope(scopeGid);
+    if (itemScope !== currentScope) return null;
   }
+  return { target, notifyGid: guardGid || itemGid || getActiveGroupId() };
+};
+
+/** Delete (dismiss) a single queued item and notify listeners of updated count. */
+export const deleteOfflineTransaction = async (id: number, expectedGroupId: string = ''): Promise<boolean> => {
+  const found = await findAuthorizedQueueItem(id, expectedGroupId);
+  if (!found) return false;
   await deleteOfflineItem(id);
-  await emitQueueStatus(guardGid || getActiveGroupId(), 'idle');
+  await emitQueueStatus(found.notifyGid, 'idle');
+  return true;
+};
+
+/** Alias for explicitly dismissing a quarantined/queued item. */
+export const dismissOfflineTransaction = deleteOfflineTransaction;
+
+/** Reset a quarantined ('rejected') item back to 'pending' so the next sync retries it. */
+export const retryOfflineTransaction = async (id: number, expectedGroupId: string = ''): Promise<boolean> => {
+  const found = await findAuthorizedQueueItem(id, expectedGroupId);
+  if (!found) return false;
+  const { lastError: _dropped, ...rest } = found.target;
+  await updateOfflineItem({ ...rest, status: 'pending' });
+  await emitQueueStatus(found.notifyGid, 'queued');
   return true;
 };
 
@@ -179,15 +210,15 @@ export const isAuthExpired = (resJSON: SyncResponse | null): boolean => {
 };
 
 /** Check whether a backend response represents a transient server/network error
- * that should be kept in the offline queue and retried safely (e.g. 5xx, 429 quota). */
+ * that should be kept in the offline queue and retried safely (e.g. 408, 429, 5xx). */
 export const isRetryableServerError = (resJSON: SyncResponse | null): boolean => {
   if (!resJSON) return true;
   const status = resJSON.httpStatus;
-  if (typeof status === 'number' && (status === 429 || status >= 500)) {
+  if (typeof status === 'number' && (status === 408 || status === 429 || status >= 500)) {
     return true;
   }
   const msg = String(resJSON.message || '');
-  if (/kuota|quota|429|terlalu banyak permintaan|server error|500|502|503|504/i.test(msg)) {
+  if (/kuota|quota|408|429|timeout|terlalu banyak permintaan|server error|500|502|503|504/i.test(msg)) {
     return true;
   }
   return false;
@@ -249,7 +280,10 @@ export const syncOfflineTransactions = (onSuccess?: () => void): Promise<void> =
         const gid = normalizeGroupId(item?.payload?.groupId);
         const action = typeof item?.payload?.action === 'string' ? item.payload.action : '';
         const itemScope = (item as { initiatorScope?: unknown })?.initiatorScope;
-        return gid === replayGroup && OFFLINE_QUEUEABLE_ACTIONS.has(action) && itemScope === currentScope;
+        return gid === replayGroup
+          && item.status !== 'rejected'
+          && OFFLINE_QUEUEABLE_ACTIONS.has(action)
+          && itemScope === currentScope;
       });
       if (hasEligibleForGroup) {
         await emitQueueStatus(replayGroup, 'sending');
@@ -269,6 +303,10 @@ export const syncOfflineTransactions = (onSuccess?: () => void): Promise<void> =
         }
         if (itemGid !== replayGroup) {
           skippedOtherGroup += 1;
+          continue;
+        }
+        if (item.status === 'rejected') {
+          skippedQuarantined += 1;
           continue;
         }
         const action = typeof item?.payload?.action === 'string' ? item.payload.action : '';
@@ -295,12 +333,20 @@ export const syncOfflineTransactions = (onSuccess?: () => void): Promise<void> =
           return;
         }
 
+        if (outcome === 'rejected') {
+          const lastError = String(resJSON?.message || 'Data tidak valid');
+          await updateOfflineItem({ ...item, status: 'rejected', lastError });
+          skippedQuarantined += 1;
+          if (stillSameGroup()) {
+            showToast(`Item antrean ditahan server: ${lastError}`, 'warning');
+          }
+          await emitQueueStatus(replayGroup, 'sending');
+          continue;
+        }
+
         await deleteOfflineItem(item.id);
         if (outcome === 'success') successCount++;
         else if (outcome === 'duplicate') duplicateCount++;
-        else if (stillSameGroup()) {
-          showToast(`Item antrean dibatalkan server: ${resJSON?.message || 'Data tidak valid'}`, 'warning');
-        }
         await emitQueueStatus(replayGroup, 'sending');
       }
     } catch (error) {

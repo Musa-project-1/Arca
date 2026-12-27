@@ -17,6 +17,7 @@ import {
   fsCreateIfAbsent,
   fsDelete,
   fsGet,
+  fsGetWithMeta,
   fsPatch,
   isPreconditionFailure
 } from './_sa.ts';
@@ -180,7 +181,7 @@ export async function addTransaction(gid: string, payload: Payload, headers: Fir
   };
 
   const response = ok('Transaksi disimpan.', doc);
-  const writes = [
+  const writes: FirestoreWrite[] = [
     {
       update: { name: docName(col(gid, TRANSACTIONS_COLLECTION), idTrx), fields: encodeFields(doc) },
       currentDocument: { exists: false }
@@ -529,7 +530,8 @@ export async function editTransaction(gid: string, payload: Payload, headers: Fi
     ];
 
     // Atomically move proof document if target changed ID and proof exists
-    const existingProof = await fsGet(`${col(gid, PROOFS_COLLECTION)}/${idTarget}`, headers);
+    const existingProofMeta = await fsGetWithMeta(`${col(gid, PROOFS_COLLECTION)}/${idTarget}`, headers);
+    const existingProof = existingProofMeta?.fields || null;
     if (existingProof?.groupId && existingProof.groupId !== gid) {
       return fail('Bukti transaksi tidak ditemukan.');
     }
@@ -548,7 +550,9 @@ export async function editTransaction(gid: string, payload: Payload, headers: Fi
       });
       writes.push({
         delete: docName(col(gid, PROOFS_COLLECTION), idTarget),
-        currentDocument: { exists: true }
+        currentDocument: existingProofMeta?.updateTime
+          ? { updateTime: existingProofMeta.updateTime }
+          : { exists: true }
       });
     }
 

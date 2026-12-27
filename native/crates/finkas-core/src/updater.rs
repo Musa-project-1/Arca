@@ -40,17 +40,30 @@ struct Release {
     body: Option<String>,
 }
 
+#[cfg(not(test))]
+const GITHUB_RELEASES_API_PREFIX: &str = "https://api.github.com/repos/Musa-project-1/FinKas/";
+
 pub async fn check_github_release(
     current_version: &str,
     api_url: Option<&str>,
 ) -> Result<UpdateCheckResult, String> {
+    let target_url = match api_url {
+        Some(url) => {
+            #[cfg(not(test))]
+            if !url.starts_with(GITHUB_RELEASES_API_PREFIX) {
+                return Err("URL pembaruan tidak diizinkan.".to_owned());
+            }
+            url
+        }
+        None => GITHUB_RELEASES_API,
+    };
     let response = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(10))
         .user_agent(format!("Finkas/{current_version}"))
         .build()
         .map_err(|e| e.to_string())?
-        .get(api_url.unwrap_or(GITHUB_RELEASES_API))
+        .get(target_url)
         .header(ACCEPT, "application/vnd.github+json")
         .send()
         .await

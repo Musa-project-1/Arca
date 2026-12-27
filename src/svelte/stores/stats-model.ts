@@ -1,11 +1,13 @@
 import type { AppState } from '../../types/finkas';
 import { NAMA_BULAN } from 'finkas/core/config';
-import { billingPeriod, createDuesLedger } from 'finkas/core/dues';
+import { parseJakartaTimestamp } from 'finkas/core/cash-report';
+import { createDuesLedger } from 'finkas/core/dues';
 import { formatDisplayRp } from 'finkas/core/utils';
 
 const formatAxisTick = (val: number) => {
   if (val === 0) return '0';
   const abs = Math.abs(val);
+  if (abs >= 1_000_000_000) return `${(val / 1_000_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}M`;
   if (abs >= 1_000_000) return `${(val / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}jt`;
   return `${Math.round(val / 1000)}rb`;
 };
@@ -25,18 +27,19 @@ const metrics = (state: AppState, activeYear: number) => {
   const outCategories = new Map<string, number>();
   let opening = 0;
   for (const row of state.transaksi) {
-    const date = new Date(row.Timestamp);
-    if (!row.Timestamp || !Number.isFinite(date.valueOf())) continue;
-    const period = billingPeriod(date);
-    const amount = Number(row.Nominal) || 0;
+    if (!row.Timestamp) continue;
+    const parsed = parseJakartaTimestamp(row.Timestamp);
+    if (!parsed) continue;
+    const amount = Number(row.Nominal);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
     if (row.Tipe_Arus !== 'Masuk' && row.Tipe_Arus !== 'Keluar') continue;
     const incoming = row.Tipe_Arus === 'Masuk';
-    if (period.year < activeYear) {
+    if (parsed.year < activeYear) {
       opening += incoming ? amount : -amount;
       continue;
     }
-    if (period.year !== activeYear) continue;
-    const index = period.monthIndex;
+    if (parsed.year !== activeYear) continue;
+    const index = parsed.month - 1;
     if (incoming) inAmounts[index] += amount;
     else {
       outAmounts[index] += amount;
@@ -98,7 +101,7 @@ export function computeStatsViewModel(state: AppState, { activeYear, selectedMon
     metricText: `${compliance}%`, width: clampWidth(compliance) }];
   const total = outAmounts.reduce((sum, amount) => sum + amount, 0);
   const names = new Map(state.kategori.map(cat => [cat.ID_Kategori, cat.Nama_Kategori]));
-  for (const [id, amount] of [...model.outCategories].sort((a, b) => b[1] - a[1])) {
+  for (const [id, amount] of [...model.outCategories].sort((a, b) => (b[1] - a[1]) || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
     const percent = total ? Math.round(100 * amount / total) : 0;
     breakdownRows.push({ label: names.get(id) || id || 'Operasional', percent, paid: false,
       metricText: `−${formatDisplayRp(amount)} (${percent}%)`, width: clampWidth(percent) });

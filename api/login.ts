@@ -190,20 +190,18 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     // ── 2. Master admin (owner) ───────────────────────────────────────
+    let masterLocked = false;
     if (targetScope !== 'master') {
       for (const key of [masterIpKey, masterIdKey]) {
         const lock = await checkRateLimit(key);
         if (lock.locked) {
-          return sendJson(res, 429, {
-            status: false,
-            message: `Terlalu banyak percobaan masuk. Coba lagi dalam ${lock.retryAfterSec} detik.`,
-            data: { retryAfterSec: lock.retryAfterSec }
-          });
+          masterLocked = true;
+          break;
         }
       }
     }
 
-    if (await verifyMasterPassword(password, headers)) {
+    if (!masterLocked && await verifyMasterPassword(password, headers)) {
       const superadminEmails = await readSuperadminEmails(headers);
       if (email && !superadminEmails.includes(email)) {
         // Treat non-whitelisted supplied email identically to bad credentials.
@@ -238,7 +236,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
     }
 
-    const keysToPenalize = Array.from(new Set([ipKey, idKey, masterIpKey, masterIdKey]));
+    const keysToPenalize = targetScope === 'master'
+      ? [masterIpKey, masterIdKey]
+      : (masterLocked ? [ipKey, idKey] : Array.from(new Set([ipKey, idKey, masterIpKey])));
     const penaltyResults = await Promise.all(
       keysToPenalize.map((k) =>
         registerFailedAttempt(k, k.startsWith('login-ip:') ? MAX_ATTEMPTS_IP : MAX_ATTEMPTS_ID, LOCK_WINDOW_MS)

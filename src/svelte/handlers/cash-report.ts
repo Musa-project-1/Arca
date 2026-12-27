@@ -177,10 +177,10 @@ export const printMonthlyCashReport = (targetMonth?: string, options: { allowInc
       showToast('Izinkan pop-up untuk mencetak laporan kas.', 'warning');
       return { report, html, printed: false, blocked: false };
     }
+    try { pw.opener = null; } catch (_) {}
     pw.document.open();
     pw.document.write(html);
     pw.document.close();
-    try { pw.opener = null; } catch (_) {}
     pw.focus();
 
     try {

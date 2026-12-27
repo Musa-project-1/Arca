@@ -6,6 +6,8 @@ interface OfflineQueueItem {
   nominal: number;
   formattedTime: string;
   summary: string;
+  status?: 'pending' | 'rejected';
+  lastError?: string;
 }
 
 export interface OfflineQueueInput {

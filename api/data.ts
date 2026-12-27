@@ -12,7 +12,7 @@ import { requireFirestoreHeaders, fsGet } from './_sa.ts';
 import { isValidGroupId, listGroups, touchGroupUpdated, groupDoc, readSuperadminEmails } from './_store.ts';
 import { readGroupData, readAuditLog } from './_group-read.ts';
 import { WRITE_HANDLERS } from './_group-write.ts';
-import { exportSnapshot } from './_write-snapshot.ts';
+import { exportSnapshot, isGroupRestoreInProgress } from './_write-snapshot.ts';
 import { readAttachment, exportAttachments, ATTACHMENT_WRITE_HANDLERS } from './_attachments.ts';
 import { canReadGroup, canWriteGroup, readSession, checkReadRateLimit, clientIp, isSessionRevoked, ROLES } from './_session.ts';
 
@@ -123,6 +123,13 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return unauthorized(res, 'Sesi sudah tidak berlaku setelah perubahan kredensial. Silakan masuk kembali.');
       }
 
+      if (action !== 'checkUpdate' && isGroupRestoreInProgress(groupInfo)) {
+        return sendJson(res, 503, {
+          status: false,
+          message: 'Pemulihan snapshot grup sedang berlangsung. Coba lagi sebentar.'
+        });
+      }
+
       if (action === 'audit') {
         return sendJson(res, 200, { status: true, data: { log: await readAuditLog(groupId, headers) } });
       }
@@ -180,6 +187,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
       if (!canWriteGroup(session, groupId, groupInfo, superadminEmails)) {
         return unauthorized(res, 'Sesi sudah tidak berlaku setelah perubahan kredensial. Silakan masuk kembali.');
+      }
+      if (action !== 'restoreSnapshot' && isGroupRestoreInProgress(groupInfo)) {
+        return sendJson(res, 503, {
+          status: false,
+          message: 'Pemulihan snapshot grup sedang berlangsung. Coba lagi sebentar.'
+        });
       }
       const result = await writeHandler(groupId, body, headers);
       if (result.status) {

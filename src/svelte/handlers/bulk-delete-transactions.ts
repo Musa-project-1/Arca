@@ -40,22 +40,43 @@ export function confirmBulkDeleteTransactions(rawIds: string[]): void {
       let failedCount = 0;
 
       try {
-        for (const id of ids) {
+        const CHUNK_SIZE = 200;
+        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
           if (getActiveGroupId() !== targetGroupId) break;
+          const chunk = ids.slice(i, i + CHUNK_SIZE);
           const operationId = generateOperationId();
           const { delivered, result } = await deliverMutation({
-            action: "hapusTransaksi",
+            action: "hapusTransaksiMassal",
             operationId,
-            idTransaksi: id,
+            ids: chunk,
             targetCollection: "Transaksi"
           });
           if (!delivered) {
-            offlineCount += 1;
-            deletedIds.add(id);
+            offlineCount += chunk.length;
+            chunk.forEach((id) => deletedIds.add(id));
           } else if (result?.status) {
-            deletedIds.add(id);
+            chunk.forEach((id) => deletedIds.add(id));
+          } else if (/aksi tidak dikenal/i.test(String(result?.message || ""))) {
+            // Backward-compatible fallback for older servers without atomic bulk delete
+            for (const id of chunk) {
+              if (getActiveGroupId() !== targetGroupId) break;
+              const fallbackRes = await deliverMutation({
+                action: "hapusTransaksi",
+                operationId: generateOperationId(),
+                idTransaksi: id,
+                targetCollection: "Transaksi"
+              });
+              if (!fallbackRes.delivered) {
+                offlineCount += 1;
+                deletedIds.add(id);
+              } else if (fallbackRes.result?.status) {
+                deletedIds.add(id);
+              } else {
+                failedCount += 1;
+              }
+            }
           } else {
-            failedCount += 1;
+            failedCount += chunk.length;
           }
         }
 

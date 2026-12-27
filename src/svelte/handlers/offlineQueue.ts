@@ -9,6 +9,7 @@ const QUEUE_SPECS: Record<string, [label: string, tone: string, icon: string]> =
   tambahTransaksiMassal: ['Iuran Massal', 'accent', 'ph-users-three'],
   editTransaksi: ['Edit Transaksi', 'warning', 'ph-pencil-simple'],
   hapusTransaksi: ['Hapus Transaksi', 'danger', 'ph-trash'],
+  hapusTransaksiMassal: ['Hapus Massal', 'danger', 'ph-trash'],
   tambahAnggota: ['Tambah Anggota', 'accent', 'ph-user-plus'],
   hapusAnggota: ['Hapus Anggota', 'danger', 'ph-user-minus'],
   updateStatusAnggota: ['Status Anggota', 'warning', 'ph-user-switch'],
@@ -80,7 +81,17 @@ export const renderOfflineQueueList = async () => {
         || item.payload?.nama
         || item.payload?.month
         || '-';
-      return { id: item.id, label, tone, icon, nominal, formattedTime, summary };
+      return {
+        id: item.id,
+        label,
+        tone,
+        icon,
+        nominal,
+        formattedTime,
+        summary,
+        status: item.status === 'rejected' ? 'rejected' as const : 'pending' as const,
+        lastError: typeof item.lastError === 'string' ? item.lastError : ''
+      };
     });
     syncOfflineQueueList({ status: "ready", groupId, items: rows, otherGroupCount, unscopedCount });
   } catch (err) {

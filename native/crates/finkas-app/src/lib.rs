@@ -70,6 +70,8 @@ fn current_wib_label() -> String {
 
 thread_local! {
     static WAKE_UI_TIMER: RefCell<Option<Rc<dyn Fn()>>> = RefCell::new(None);
+    #[cfg(target_os = "android")]
+    static ANDROID_APPLY_FOCUS: RefCell<Option<Rc<dyn Fn(bool)>>> = RefCell::new(None);
 }
 
 pub(crate) fn wake_ui_timer_on_main_thread() {
@@ -87,6 +89,24 @@ pub(crate) fn wake_ui_timer_async() {
 static ANDROID_FOREGROUND: AtomicBool = AtomicBool::new(true);
 #[cfg(target_os = "android")]
 static ANDROID_HEARTBEAT_MISSED: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "android")]
+static ANDROID_FOCUS_DIRTY: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "android")]
+fn notify_android_focus_async(focused: bool) {
+    ANDROID_FOREGROUND.store(focused, Ordering::SeqCst);
+    ANDROID_FOCUS_DIRTY.store(true, Ordering::SeqCst);
+    let _ = slint::invoke_from_event_loop(move || {
+        ANDROID_FOCUS_DIRTY.store(false, Ordering::SeqCst);
+        let cb = ANDROID_APPLY_FOCUS.with(|cell| cell.borrow().clone());
+        if let Some(cb) = cb {
+            cb(ANDROID_FOREGROUND.load(Ordering::SeqCst));
+        }
+        if focused {
+            wake_ui_timer_on_main_thread();
+        }
+    });
+}
 
 #[cfg(target_os = "android")]
 #[no_mangle]
@@ -98,18 +118,18 @@ pub fn android_main(app: slint::android::AndroidApp) {
     }
     ANDROID_FOREGROUND.store(true, Ordering::SeqCst);
     ANDROID_HEARTBEAT_MISSED.store(false, Ordering::SeqCst);
+    ANDROID_FOCUS_DIRTY.store(false, Ordering::SeqCst);
     slint::android::init_with_event_listener(app, |event| {
         if let PollEvent::Main(main_event) = event {
             match main_event {
                 MainEvent::GainedFocus | MainEvent::Resume { .. } => {
-                    ANDROID_FOREGROUND.store(true, Ordering::SeqCst);
-                    wake_ui_timer_async();
+                    notify_android_focus_async(true);
                 }
                 MainEvent::LostFocus
                 | MainEvent::Pause
                 | MainEvent::Stop
                 | MainEvent::TerminateWindow { .. } => {
-                    ANDROID_FOREGROUND.store(false, Ordering::SeqCst);
+                    notify_android_focus_async(false);
                 }
                 _ => {}
             }
@@ -145,6 +165,29 @@ pub fn run() -> Result<(), slint::PlatformError> {
     WAKE_UI_TIMER.with(|cell| {
         *cell.borrow_mut() = Some(Rc::new(wake_anim_timer.clone()));
     });
+    #[cfg(target_os = "android")]
+    {
+        let ctrl_focus = ctrl.clone();
+        let ui_focus = ui.as_weak();
+        let apply_focus: Rc<dyn Fn(bool)> = Rc::new(move |focused| {
+            let Some(ui) = ui_focus.upgrade() else {
+                return;
+            };
+            if let Ok(mut c) = ctrl_focus.try_borrow_mut() {
+                let auto_blur = c.prefs.auto_privacy_blur;
+                if c.auto_privacy.on_window_focus_changed(focused, auto_blur) {
+                    c.apply_privacy_to_ui(&ui);
+                    c.refresh_palette_ui(&ui);
+                }
+            }
+        });
+        ANDROID_APPLY_FOCUS.with(|cell| {
+            *cell.borrow_mut() = Some(apply_focus.clone());
+        });
+        if ANDROID_FOCUS_DIRTY.swap(false, Ordering::SeqCst) {
+            apply_focus(ANDROID_FOREGROUND.load(Ordering::SeqCst));
+        }
+    }
 
     // Bind persistent VecModels once so zero ModelRc allocations occur per frame.
     {

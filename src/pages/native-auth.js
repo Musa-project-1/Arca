@@ -176,6 +176,10 @@
 
   void prepareGoogleClient();
 
+  window.addEventListener('pagehide', () => {
+    if (tokenInput) tokenInput.value = '';
+  });
+
   btn?.addEventListener('click', () => {
     if (!tokenClient) {
       void prepareGoogleClient();

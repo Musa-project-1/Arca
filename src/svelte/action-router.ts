@@ -7,7 +7,7 @@
 
 import { getIsAdminSession, getIsSuperAdmin, getActiveGroupId } from "finkas/core/state";
 import { closestHtml, showToast } from "finkas/core/utils";
-import { syncOfflineTransactions, deleteOfflineTransaction } from "finkas/core/offline";
+import { syncOfflineTransactions, deleteOfflineTransaction, retryOfflineTransaction } from "finkas/core/offline";
 import { runManualSyncRekap } from "finkas/core/sync";
 import { openModal, closeModal, closeHeaderDropdown } from "./ui/modal";
 import { renderChart, toggleIuranCard } from "./stores/workspace-sync";
@@ -122,6 +122,14 @@ export function attachAppActionRouter(deps: AppActionRouterDeps): void {
         if (!getIsAdminSession()) { showToast('Hanya pengurus yang dapat menyinkronkan antrean offline.', 'error'); break; }
         syncOfflineTransactions(() => { deps.initApp(); renderChart(); });
         break;
+      case 'retry-offline-item': {
+        if (!getIsAdminSession()) { showToast('Hanya pengurus yang dapat mencoba ulang antrean offline.', 'error'); break; }
+        const itemId = parseInt(target.dataset.itemId || '', 10);
+        const groupId = getActiveGroupId();
+        if (!groupId?.trim()) break;
+        retryOfflineTransaction(itemId, groupId).then(() => { renderOfflineQueueList(); });
+        break;
+      }
       case 'delete-offline-item': {
         if (!getIsAdminSession()) { showToast('Hanya pengurus yang dapat menghapus antrean offline.', 'error'); break; }
         const itemId = parseInt(target.dataset.itemId || '', 10);

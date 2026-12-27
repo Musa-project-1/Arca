@@ -72,13 +72,13 @@ fn nice_axis_ceiling(raw_max: i64, ticks: i64) -> i64 {
 impl StatsSummary {
     /// Exact Rust port of `src/svelte/stores/stats-model.ts`.
     pub fn compute(state: &LedgerState, active_year: i32, now_utc: DateTime<Utc>) -> Self {
-        let mut in_amounts = [0i64; 12];
-        let mut out_amounts = [0i64; 12];
-        let mut out_categories: HashMap<String, i64> = HashMap::new();
-        let mut opening = 0i64;
+        let mut in_amounts = [0i128; 12];
+        let mut out_amounts = [0i128; 12];
+        let mut out_categories: HashMap<String, i128> = HashMap::new();
+        let mut opening = 0i128;
 
         for row in &state.transaksi {
-            if row.timestamp.trim().is_empty() {
+            if row.nominal <= 0 || row.timestamp.trim().is_empty() {
                 continue;
             }
             let Some(parsed) = parse_jakarta_timestamp(&Value::String(row.timestamp.clone()))
@@ -90,8 +90,9 @@ impl StatsSummary {
                 "Keluar" => false,
                 _ => continue,
             };
+            let nominal = row.nominal as i128;
             if parsed.year < active_year {
-                opening += if incoming { row.nominal } else { -row.nominal };
+                opening += if incoming { nominal } else { -nominal };
                 continue;
             }
             if parsed.year != active_year {
@@ -99,18 +100,20 @@ impl StatsSummary {
             }
             let idx = (parsed.month - 1) as usize;
             if incoming {
-                in_amounts[idx] += row.nominal;
+                in_amounts[idx] += nominal;
             } else {
-                out_amounts[idx] += row.nominal;
-                *out_categories.entry(row.id_kategori.clone()).or_insert(0) += row.nominal;
+                out_amounts[idx] += nominal;
+                *out_categories.entry(row.id_kategori.clone()).or_insert(0) += nominal;
             }
         }
 
+        let sat_i64 = |v: i128| v.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+
         let mut running = opening;
         let mut months = Vec::with_capacity(12);
-        let mut max_bar_raw = 100_000i64;
-        let mut min_running = 0i64;
-        let mut max_running = 100_000i64;
+        let mut max_bar_raw = 100_000i128;
+        let mut min_running = 0i128;
+        let mut max_running = 100_000i128;
 
         for i in 0..12 {
             running += in_amounts[i] - out_amounts[i];
@@ -121,13 +124,13 @@ impl StatsSummary {
                 index: i,
                 short_name: NAMA_BULAN_SINGKAT[i].to_owned(),
                 label: format!("{} {active_year}", NAMA_BULAN[i]),
-                inflow: in_amounts[i],
-                outflow: out_amounts[i],
-                running_balance: running,
+                inflow: sat_i64(in_amounts[i]),
+                outflow: sat_i64(out_amounts[i]),
+                running_balance: sat_i64(running),
             });
         }
 
-        let max_bar_ceiling = nice_axis_ceiling(max_bar_raw, 3);
+        let max_bar_ceiling = nice_axis_ceiling(sat_i64(max_bar_raw), 3);
         let grid_ticks = (0..4)
             .map(|i| {
                 let ratio = (3 - i) as f32 / 3.0;
@@ -147,13 +150,13 @@ impl StatsSummary {
             is_compliance: true,
         }];
 
-        let total_out: i64 = out_amounts.iter().sum();
+        let total_out: i128 = out_amounts.iter().copied().sum();
         let cat_names: HashMap<&str, &str> = state
             .kategori
             .iter()
             .map(|k| (k.id_kategori.as_str(), k.nama_kategori.as_str()))
             .collect();
-        let mut sorted_cats: Vec<(String, i64)> = out_categories.into_iter().collect();
+        let mut sorted_cats: Vec<(String, i128)> = out_categories.into_iter().collect();
         sorted_cats.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
         for (id, amount) in sorted_cats {
@@ -170,7 +173,7 @@ impl StatsSummary {
                 .to_owned();
             breakdown.push(CategoryBreakdown {
                 label,
-                amount,
+                amount: sat_i64(amount),
                 percent,
                 is_compliance: false,
             });
@@ -180,8 +183,8 @@ impl StatsSummary {
             year: active_year,
             compliance_pct,
             max_bar_ceiling,
-            min_running,
-            max_running,
+            min_running: sat_i64(min_running),
+            max_running: sat_i64(max_running),
             grid_ticks,
             months,
             breakdown,
@@ -293,5 +296,51 @@ mod tests {
         assert_eq!(format_axis_tick(1_200_000_000.0), "1,2M");
         assert_eq!(format_axis_tick(1_250_000_000.0), "1,2M");
         assert_eq!(format_axis_tick(-1_500_000_000.0), "-1,5M");
+    }
+
+    #[test]
+    fn stats_summary_skips_non_positive_nominal_and_uses_i128() {
+        let state = LedgerState {
+            kas_start: "01-2026".into(),
+            transaksi: vec![
+                Transaksi {
+                    id_transaksi: "NEG".into(),
+                    timestamp: "2026-01-05T05:00:00Z".into(),
+                    tipe_arus: "Masuk".into(),
+                    nominal: -50_000,
+                    ..Default::default()
+                },
+                Transaksi {
+                    id_transaksi: "ZERO".into(),
+                    timestamp: "2026-01-06T05:00:00Z".into(),
+                    tipe_arus: "Keluar".into(),
+                    nominal: 0,
+                    ..Default::default()
+                },
+                Transaksi {
+                    id_transaksi: "BIG1".into(),
+                    timestamp: "2026-02-01T05:00:00Z".into(),
+                    tipe_arus: "Masuk".into(),
+                    nominal: i64::MAX / 2,
+                    ..Default::default()
+                },
+                Transaksi {
+                    id_transaksi: "BIG2".into(),
+                    timestamp: "2026-02-02T05:00:00Z".into(),
+                    tipe_arus: "Masuk".into(),
+                    nominal: i64::MAX / 2,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let now = DateTime::parse_from_rfc3339("2026-02-20T05:00:00Z")
+            .unwrap()
+            .to_utc();
+        let summary = StatsSummary::compute(&state, 2026, now);
+        assert_eq!(summary.months[0].inflow, 0);
+        assert_eq!(summary.months[0].outflow, 0);
+        assert_eq!(summary.months[1].inflow, (i64::MAX / 2) * 2);
+        assert_eq!(summary.months[1].running_balance, (i64::MAX / 2) * 2);
     }
 }

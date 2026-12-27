@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finkas-v329';
+const CACHE_NAME = 'finkas-v330';
 
 // Local assets including ES modules, stylesheets, icons, and manifest
 const LOCAL_ASSETS = [
@@ -8,7 +8,6 @@ const LOCAL_ASSETS = [
   '404.html',
   'privacy.html',
   'offline.html',
-  'native-auth.html',
   'css/onboarding-scoped.css',
   'style.css',
   'src/workspace-boot-theme.js',
@@ -44,8 +43,7 @@ const LOCAL_ASSETS = [
   'fonts/phosphor/thin/Phosphor-Thin.woff2',
   'src/sw-register.js',
   'src/pages/onboarding-boot-theme.js',
-  'src/pages/offline.js',
-  'src/pages/native-auth.js'
+  'src/pages/offline.js'
 ];
 
 const OPTIONAL_ASSETS = [

@@ -35,7 +35,7 @@ use finkas_core::mutations::{
 use finkas_core::offline_queue::OfflineQueue;
 use finkas_core::session::{ApiResult, FinkasClient, GroupDataResponse, PreparedLogin};
 use finkas_core::updater::{check_github_release, UpdateCheckResult};
-use finkas_core::vault::platform_vault;
+use crate::platform::open_platform_vault;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -777,8 +777,8 @@ impl AppController {
         let queue = OfflineQueue::open(&queue_path)
             .map_err(|e| format!("Gagal membuka basis data lokal: {e}"))?;
         let vault_dir = data_dir.join("vault");
-        let vault =
-            platform_vault(&vault_dir).map_err(|e| format!("Gagal membuka brankas sesi: {e}"))?;
+        let vault = open_platform_vault(&vault_dir)
+            .map_err(|e| format!("Gagal membuka brankas sesi: {e}"))?;
         let vault_mode = vault.mode().to_owned();
         let api = ApiProxy::from_env().map_err(|e| format!("Gagal memuat konfigurasi API: {e}"))?;
         let client = Arc::new(FinkasClient::new(api, vault, queue, cache_dir));

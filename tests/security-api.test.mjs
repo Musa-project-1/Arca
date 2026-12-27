@@ -517,3 +517,98 @@ test('SEC-03: /api/data rejects jti-revoked and superadminRevokedAfterMs session
   assert.match(saWriteRes.body.message, /berakhir atau dicabut/i);
   assert.equal(reachedGroupDocOrWrite, false);
 });
+
+test('F-04: PDF active-content filter blocks EmbeddedFiles, XFA, ImportData, GoTo3DView, and FlateDecode JS streams', async () => {
+  const zlib = await import('node:zlib');
+  const { hasDangerousPdfContent } = await import('../api/_attachments.ts');
+
+  for (const key of ['/EmbeddedFiles', '/EmbeddedFile', '/XFA', '/ImportData', '/GoTo3DView']) {
+    const pdf = Buffer.from(`%PDF-1.7\n1 0 obj << ${key} [] >> endobj\n%%EOF`, 'latin1');
+    assert.equal(hasDangerousPdfContent(pdf), true, `expected ${key} to be rejected`);
+  }
+
+  const deflatedJs = zlib.deflateSync(Buffer.from('<< /S /JavaScript /JS (app.alert(1)) >>', 'latin1'));
+  const flatePdf = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj << /Filter /FlateDecode /Length 99 >> stream\n', 'latin1'),
+    deflatedJs,
+    Buffer.from('\nendstream endobj\n%%EOF', 'latin1')
+  ]);
+  assert.equal(hasDangerousPdfContent(flatePdf), true, 'compressed FlateDecode JavaScript stream must be rejected');
+
+  const safeDeflated = zlib.deflateSync(Buffer.from('BT /F1 12 Tf (Kwitansi Sah) Tj ET', 'latin1'));
+  const safePdf = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj << /Filter /FlateDecode /Length 50 >> stream\n', 'latin1'),
+    safeDeflated,
+    Buffer.from('\nendstream endobj\n%%EOF', 'latin1')
+  ]);
+  assert.equal(hasDangerousPdfContent(safePdf), false, 'clean FlateDecode PDF must remain allowed');
+});
+
+test('Luna: PDF active-content filter fails closed on >64 Flate streams and obfuscating/chained filters', async () => {
+  const zlib = await import('node:zlib');
+  const { hasDangerousPdfContent } = await import('../api/_attachments.ts');
+
+  const safeDeflated = zlib.deflateSync(Buffer.from('BT (ok) Tj ET', 'latin1'));
+  const makeMultiFlatePdf = (count) => {
+    const parts = [Buffer.from('%PDF-1.7\n', 'latin1')];
+    for (let i = 1; i <= count; i++) {
+      parts.push(Buffer.from(`${i} 0 obj << /Filter /FlateDecode >> stream\n`, 'latin1'));
+      parts.push(safeDeflated);
+      parts.push(Buffer.from('\nendstream endobj\n', 'latin1'));
+    }
+    parts.push(Buffer.from('%%EOF', 'latin1'));
+    return Buffer.concat(parts);
+  };
+
+  assert.equal(hasDangerousPdfContent(makeMultiFlatePdf(64)), false, '64 clean Flate streams must remain allowed');
+  assert.equal(hasDangerousPdfContent(makeMultiFlatePdf(65)), true, '>64 Flate streams must fail closed');
+
+  for (const filter of ['/ASCII85Decode', '/ASCIIHexDecode', '/LZWDecode', '/RunLengthDecode', '/Crypt']) {
+    const pdf = Buffer.from(
+      `%PDF-1.7\n1 0 obj << /Filter ${filter} >> stream\nhello\nendstream endobj\n%%EOF`,
+      'latin1'
+    );
+    assert.equal(hasDangerousPdfContent(pdf), true, `filter ${filter} must fail closed`);
+  }
+
+  const chainedPdf = Buffer.concat([
+    Buffer.from('%PDF-1.7\n1 0 obj << /Filter [/CustomFilter /FlateDecode] >> stream\n', 'latin1'),
+    safeDeflated,
+    Buffer.from('\nendstream endobj\n%%EOF', 'latin1')
+  ]);
+  assert.equal(hasDangerousPdfContent(chainedPdf), true, 'chained non-image filter with FlateDecode must fail closed');
+
+  const unterminatedPdf = Buffer.from('%PDF-1.7\n1 0 obj << /Filter /FlateDecode >> stream\nabc\n%%EOF', 'latin1');
+  assert.equal(hasDangerousPdfContent(unterminatedPdf), true, 'unterminated stream must fail closed');
+});
+
+test('L-04 & L-02: readAuditLog attaches AbortSignal timeout and exportAttachments metadataOnly masks base64', async (t) => {
+  let auditSignal = null;
+  let metadataUrl = '';
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const s = String(url);
+    if (s.includes('/audit_log')) {
+      auditSignal = opts?.signal ?? null;
+      return Response.json({ documents: [] });
+    }
+    if (s.includes('/transaction_proofs')) {
+      metadataUrl = s;
+      return Response.json({
+        documents: [{
+          name: 'projects/p/databases/(default)/documents/groups/GRP-M/transaction_proofs/TRX-1',
+          fields: encodeFields({ groupId: 'GRP-M', idTransaksi: 'TRX-1', name: 'a.png', type: 'image/png', size: 123, uploadedAt: '2026-01-01T00:00:00Z' })
+        }]
+      });
+    }
+    return Response.json({ documents: [] });
+  });
+
+  await readAuditLog('GRP-AUD-TO', {});
+  assert.ok(auditSignal instanceof AbortSignal, 'readAuditLog fetch must pass an AbortSignal timeout');
+
+  const meta = await exportAttachments('GRP-M', {}, { metadataOnly: true });
+  assert.equal(meta.status, true);
+  assert.ok(metadataUrl.includes('mask.fieldPaths=name'), 'metadataOnly must request field masks');
+  assert.ok(!metadataUrl.includes('mask.fieldPaths=base64'), 'metadataOnly must exclude base64 from mask');
+  assert.equal('base64' in meta.data.attachments[0], false);
+});

@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: native-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   FINKAS_API_BASE_URL: ${{ inputs.api_base_url || 'https://finkas.vercel.app' }}
@@ -100,7 +100,7 @@ jobs:
             $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
           }
           if (-not $makensis) {
-            choco install nsis -y --no-progress
+            choco install nsis --version=3.13.0 -y --no-progress
             $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
           }
           if (-not (Test-Path $makensis)) {
@@ -220,7 +220,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
         with:
           gradle-version: '8.11.1'
       - name: Prepare the runner's Android SDK
@@ -866,6 +866,12 @@ jobs:
               exit 1
             fi
           done
+
+          (
+            cd release-installers
+            LC_ALL=C find . -maxdepth 1 -type f ! -name 'SHA256SUMS.txt' -printf '%f\n' | LC_ALL=C sort | xargs -d '\n' sha256sum
+          ) > release-installers/SHA256SUMS.txt
+          installers+=("release-installers/SHA256SUMS.txt")
 
           notes_file="native/releases/${GITHUB_REF_NAME}.md"
           title="Finkas ${GITHUB_REF_NAME%-native}"

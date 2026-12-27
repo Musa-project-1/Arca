@@ -59,16 +59,17 @@ pub fn format_rp_i128_mode(amount: i128, compact: bool) -> String {
 }
 
 pub fn compute_totals(state: &LedgerState) -> (i64, i64, i64) {
-    let mut masuk = 0i64;
-    let mut keluar = 0i64;
+    let mut masuk = 0i128;
+    let mut keluar = 0i128;
     for t in &state.transaksi {
         match t.tipe_arus.as_str() {
-            "Masuk" => masuk += t.nominal,
-            "Keluar" => keluar += t.nominal,
+            "Masuk" => masuk += t.nominal as i128,
+            "Keluar" => keluar += t.nominal as i128,
             _ => {}
         }
     }
-    (masuk - keluar, masuk, keluar)
+    let sat = |v: i128| v.clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+    (sat(masuk - keluar), sat(masuk), sat(keluar))
 }
 
 /// Preserves checked member IDs even when search/filter temporarily hides rows.
@@ -1544,6 +1545,8 @@ pub struct ValidatedSnapshot {
     pub is_cross_group: bool,
 }
 
+pub const MAX_SNAPSHOT_OPERATIONS: usize = 12_000;
+
 /// Validate raw JSON snapshot bytes before sending to `restore_snapshot`.
 /// Enforces 20 MB limit, valid JSON object schema, array field types, and detects
 /// missing-group or cross-group snapshots requiring double confirmation.
@@ -1601,6 +1604,12 @@ pub fn validate_snapshot_restore_bytes(
     let anggota_count = check_array("anggota")?;
     let kategori_count = check_array("kategori")?;
     let transaksi_count = check_array("transaksi")?;
+    let operations_count = check_array("operations")?;
+    if operations_count > MAX_SNAPSHOT_OPERATIONS {
+        return Err(format!(
+            "Skema snapshot tidak valid: jumlah \"operations\" melebihi batas maksimum {MAX_SNAPSHOT_OPERATIONS}."
+        ));
+    }
 
     let active_trimmed = active_group_id.trim();
 
@@ -2030,6 +2039,22 @@ mod tests {
         let embedded_res = validate_snapshot_restore_bytes(embedded_mismatch, "utama").unwrap();
         assert_eq!(embedded_res.source_group_id, "rt99");
         assert!(embedded_res.is_cross_group);
+
+        // Non-array operations rejected
+        assert!(validate_snapshot_restore_bytes(
+            br#"{"groupId":"utama","anggota":[],"operations":"bad"}"#,
+            "utama"
+        )
+        .is_err());
+
+        // Operations exceeding MAX_SNAPSHOT_OPERATIONS (12_000) rejected
+        let too_many_ops = serde_json::json!({
+            "groupId": "utama",
+            "anggota": [],
+            "operations": vec![serde_json::json!({}); MAX_SNAPSHOT_OPERATIONS + 1],
+        });
+        let too_many_bytes = serde_json::to_vec(&too_many_ops).unwrap();
+        assert!(validate_snapshot_restore_bytes(&too_many_bytes, "utama").is_err());
     }
 
     #[test]

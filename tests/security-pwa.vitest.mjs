@@ -68,6 +68,15 @@ function installMockIndexedDB() {
                 queueMicrotask(() => r.onsuccess?.({ target: r }));
                 return r;
               },
+              put: (val) => {
+                const entry = structuredClone(val);
+                const idx = stores[name].findIndex((x) => x.id === entry.id);
+                if (idx !== -1) stores[name][idx] = entry;
+                else stores[name].push(entry);
+                const r = { result: entry.id };
+                queueMicrotask(() => r.onsuccess?.({ target: r }));
+                return r;
+              },
               getAll: () => {
                 const r = { result: stores[name].map((item) => structuredClone(item)) };
                 queueMicrotask(() => r.onsuccess?.({ target: r }));

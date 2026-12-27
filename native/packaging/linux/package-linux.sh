@@ -139,7 +139,7 @@ mkdir -p \
 
 install -m 0755 "${SRC_DIR}/finkas" "${PREFIX}/bin/finkas"
 install -m 0644 "${SRC_DIR}/finkas.png" "${PREFIX}/share/icons/hicolor/256x256/apps/finkas.png"
-sed "s|^Exec=.*|Exec=${PREFIX}/bin/finkas|" "${SRC_DIR}/finkas.desktop" > "${PREFIX}/share/applications/finkas.desktop"
+awk -v prefix="$PREFIX" '{ sub(/^Exec=.*/, "Exec=" prefix "/bin/finkas"); print }' "${SRC_DIR}/finkas.desktop" > "${PREFIX}/share/applications/finkas.desktop"
 chmod 0644 "${PREFIX}/share/applications/finkas.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then

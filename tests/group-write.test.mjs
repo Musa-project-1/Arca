@@ -868,3 +868,79 @@ test('iuranId produces deterministic hash-based IDs', () => {
   assert.ok(idA1.startsWith('TRX-'), `Expected TRX- prefix, got ${idA1}`);
   assert.equal(idA1.replace('TRX-', '').length, 24, 'Hex digest length should be 24 chars');
 });
+
+test('L-01b: editTransaction proof move uses updateTime precondition', async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    // Proof move precondition check
+    const janInput = { idAnggota: 'ANG-1', bulanIuran: 'Januari', tahunIuran: '2026' };
+    const janId = iuranId(GID, janInput);
+    const proofUpdateTime = '2026-04-01T12:34:56.000Z';
+    let capturedWrites = [];
+    globalThis.fetch = async (url, options) => {
+      const urlStr = String(url);
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/kategori/KAT-1')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: { ID_Kategori: { stringValue: 'KAT-1' }, Nama_Kategori: { stringValue: 'Iuran' }, Tipe: { stringValue: 'Masuk' } }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes(`/transaction_proofs/${janId}`)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            updateTime: proofUpdateTime,
+            fields: { groupId: { stringValue: GID }, idTransaksi: { stringValue: janId }, name: { stringValue: 'p.png' } }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes(`/transaksi/${janId}`)) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: {
+              ID_Transaksi: { stringValue: janId },
+              Tipe_Arus: { stringValue: 'Masuk' },
+              ID_Kategori: { stringValue: 'KAT-1' },
+              ID_Anggota: { stringValue: 'ANG-1' },
+              Bulan_Iuran: { stringValue: 'Januari' },
+              Tahun_Iuran: { stringValue: '2026' },
+              Nominal: { integerValue: '10000' }
+            }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('pageSize=300')) {
+        return { ok: true, status: 200, json: async () => ({ documents: [] }) };
+      }
+      if (options?.method === 'POST' && urlStr.includes(':commit')) {
+        capturedWrites.push(...(JSON.parse(options.body).writes || []));
+        return { ok: true, status: 200, json: async () => ({ writeResults: [{}] }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    const editRes = await editTransaction(GID, {
+      idTransaksi: janId,
+      dataForm: {
+        tipeArus: 'Masuk',
+        idKategori: 'KAT-1',
+        idAnggota: 'ANG-1',
+        bulanIuran: 'April',
+        tahunIuran: '2026',
+        nominal: 10000
+      }
+    }, { Authorization: 'Bearer test' });
+    assert.equal(editRes.status, true);
+    const proofDelete = capturedWrites.find((w) => w.delete && w.delete.includes(`/transaction_proofs/${janId}`));
+    assert.ok(proofDelete, 'old proof delete write must be included');
+    assert.deepEqual(proofDelete.currentDocument, { updateTime: proofUpdateTime });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -351,9 +351,9 @@ export * from './core/sync';
 export * from './core/cash-report';
 export { checkGroupUpdate, fetchAuditLogApi, fetchGroupsApi, fetchInitialData, postToBackend } from './core/api';
 export {
-  addOfflineTransaction, classifySyncResponse, countQueuedTransactions,
-  countQueuedTransactionsByGroup, deleteOfflineTransaction, emitQueueStatus,
-  getGroupOfflineTransactions, getOfflineTransactions, isAuthExpired,
-  isRetryableServerError, isUnsyncedTempId, queueOfflinePayload,
-  syncOfflineTransactions
+  OFFLINE_QUEUEABLE_ACTIONS, addOfflineTransaction, classifySyncResponse,
+  countQueuedTransactions, countQueuedTransactionsByGroup, deleteOfflineTransaction,
+  dismissOfflineTransaction, emitQueueStatus, getGroupOfflineTransactions,
+  getOfflineTransactions, isAuthExpired, isRetryableServerError, isUnsyncedTempId,
+  queueOfflinePayload, retryOfflineTransaction, syncOfflineTransactions
 } from './core/offline';

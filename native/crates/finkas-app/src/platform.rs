@@ -19,6 +19,7 @@ pub const APP_IDENTIFIER: &str = "id.finkas.app";
 pub const REVEAL_ALLOWLIST_CAPACITY: usize = 64;
 pub const PICKED_FOLDERS_CAPACITY: usize = 16;
 pub const MAX_SNAPSHOT_BYTES: u64 = 20 * 1024 * 1024;
+pub const MAX_PICK_ATTACHMENT_BYTES: u64 = 25 * 1024 * 1024;
 pub const DEFAULT_WINDOW_WIDTH: u32 = 1200;
 pub const DEFAULT_WINDOW_HEIGHT: u32 = 720;
 pub const WINDOW_MIN_WIDTH: u32 = 860;
@@ -412,6 +413,9 @@ fn open_android_url(url: &str) -> jni::errors::Result<()> {
     const FLAG_ACTIVITY_NEW_TASK: i32 = 0x1000_0000;
 
     let context = ndk_context::android_context();
+    if context.vm().is_null() || context.context().is_null() {
+        return Err(jni::errors::Error::NullPtr("android context"));
+    }
     // android-activity 0.6 initializes ndk_context with the JVM and process-lifetime Application global ref.
     let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast())? };
     let mut env = vm.attach_current_thread()?;
@@ -487,6 +491,9 @@ fn trigger_android_haptic(kind: HapticKind) -> jni::errors::Result<()> {
     use jni::objects::{JObject, JValue};
 
     let context = ndk_context::android_context();
+    if context.vm().is_null() || context.context().is_null() {
+        return Err(jni::errors::Error::NullPtr("android context"));
+    }
     // android-activity 0.6 initializes ndk_context with the JVM and process-lifetime Application global ref.
     let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast())? };
     let mut env = vm.attach_current_thread()?;
@@ -876,22 +883,308 @@ pub fn build_tray_icon_rgba() -> (Vec<u8>, u32, u32) {
     })
 }
 
+pub fn open_platform_vault(
+    dir: &Path,
+) -> std::result::Result<
+    Box<dyn finkas_core::vault::SecretVault>,
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    #[cfg(target_os = "android")]
+    {
+        let cipher = AndroidKeystoreCipher;
+        cipher.ensure_key_ready()?;
+        return Ok(Box::new(finkas_core::vault::EncryptedFileVault::open(
+            dir,
+            cipher,
+            "android-keystore",
+        )?));
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        finkas_core::vault::platform_vault(dir)
+    }
+}
+
+#[cfg(target_os = "android")]
+struct AndroidKeystoreCipher;
+
+#[cfg(target_os = "android")]
+impl AndroidKeystoreCipher {
+    const KEY_ALIAS: &'static str = "id.finkas.app.vault.v1";
+    const GCM_IV_LEN: usize = 12;
+    const GCM_TAG_BITS: i32 = 128;
+    const PURPOSE_ENCRYPT: i32 = 1;
+    const PURPOSE_DECRYPT: i32 = 2;
+    const ENCRYPT_MODE: i32 = 1;
+    const DECRYPT_MODE: i32 = 2;
+
+    fn with_env<T, F>(&self, f: F) -> std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>
+    where
+        F: FnOnce(&mut jni::JNIEnv<'_>) -> jni::errors::Result<T>,
+    {
+        let context = ndk_context::android_context();
+        if context.vm().is_null() || context.context().is_null() {
+            return Err("Android context unavailable".into());
+        }
+        let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast())? };
+        let mut env = vm.attach_current_thread()?;
+        let result = env.with_local_frame(32, f);
+        if result.is_err() && matches!(env.exception_check(), Ok(true)) {
+            #[cfg(debug_assertions)]
+            let _ = env.exception_describe();
+            let _ = env.exception_clear();
+        }
+        result.map_err(|e| e.into())
+    }
+
+    fn load_or_create_key<'local>(
+        env: &mut jni::JNIEnv<'local>,
+    ) -> jni::errors::Result<jni::objects::JObject<'local>> {
+        use jni::objects::{JObject, JValue};
+
+        let ks_type = env.new_string("AndroidKeyStore")?;
+        let keystore = env
+            .call_static_method(
+                "java/security/KeyStore",
+                "getInstance",
+                "(Ljava/lang/String;)Ljava/security/KeyStore;",
+                &[JValue::Object(&ks_type)],
+            )?
+            .l()?;
+        let null_obj = JObject::null();
+        env.call_method(
+            &keystore,
+            "load",
+            "(Ljava/security/KeyStore$LoadStoreParameter;)V",
+            &[JValue::Object(&null_obj)],
+        )?;
+
+        let alias = env.new_string(Self::KEY_ALIAS)?;
+        let exists = env
+            .call_method(
+                &keystore,
+                "containsAlias",
+                "(Ljava/lang/String;)Z",
+                &[JValue::Object(&alias)],
+            )?
+            .z()?;
+
+        if !exists {
+            let alg = env.new_string("AES")?;
+            let key_gen = env
+                .call_static_method(
+                    "javax/crypto/KeyGenerator",
+                    "getInstance",
+                    "(Ljava/lang/String;Ljava/lang/String;)Ljavax/crypto/KeyGenerator;",
+                    &[JValue::Object(&alg), JValue::Object(&ks_type)],
+                )?
+                .l()?;
+            let builder = env.new_object(
+                "android/security/keystore/KeyGenParameterSpec$Builder",
+                "(Ljava/lang/String;I)V",
+                &[
+                    JValue::Object(&alias),
+                    JValue::Int(Self::PURPOSE_ENCRYPT | Self::PURPOSE_DECRYPT),
+                ],
+            )?;
+            let str_cls = env.find_class("java/lang/String")?;
+            let gcm_str = env.new_string("GCM")?;
+            let modes = env.new_object_array(1, &str_cls, &gcm_str)?;
+            let modes_obj: JObject = modes.into();
+            let builder = env
+                .call_method(
+                    &builder,
+                    "setBlockModes",
+                    "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                    &[JValue::Object(&modes_obj)],
+                )?
+                .l()?;
+            let pad_str = env.new_string("NoPadding")?;
+            let paddings = env.new_object_array(1, &str_cls, &pad_str)?;
+            let paddings_obj: JObject = paddings.into();
+            let builder = env
+                .call_method(
+                    &builder,
+                    "setEncryptionPaddings",
+                    "([Ljava/lang/String;)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                    &[JValue::Object(&paddings_obj)],
+                )?
+                .l()?;
+            let builder = env
+                .call_method(
+                    &builder,
+                    "setKeySize",
+                    "(I)Landroid/security/keystore/KeyGenParameterSpec$Builder;",
+                    &[JValue::Int(256)],
+                )?
+                .l()?;
+            let spec = env
+                .call_method(
+                    &builder,
+                    "build",
+                    "()Landroid/security/keystore/KeyGenParameterSpec;",
+                    &[],
+                )?
+                .l()?;
+            env.call_method(
+                &key_gen,
+                "init",
+                "(Ljava/security/spec/AlgorithmParameterSpec;)V",
+                &[JValue::Object(&spec)],
+            )?;
+            let _ = env
+                .call_method(&key_gen, "generateKey", "()Ljavax/crypto/SecretKey;", &[])?
+                .l()?;
+        }
+
+        let key = env
+            .call_method(
+                &keystore,
+                "getKey",
+                "(Ljava/lang/String;[C)Ljava/security/Key;",
+                &[JValue::Object(&alias), JValue::Object(&null_obj)],
+            )?
+            .l()?;
+        if key.is_null() {
+            return Err(jni::errors::Error::NullPtr("keystore key"));
+        }
+        Ok(key)
+    }
+
+    fn ensure_key_ready(&self) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.with_env(|env| {
+            let _ = Self::load_or_create_key(env)?;
+            Ok(())
+        })
+    }
+}
+
+#[cfg(target_os = "android")]
+impl finkas_core::vault::VaultCipher for AndroidKeystoreCipher {
+    fn encrypt(
+        &self,
+        plaintext: &[u8],
+    ) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        use jni::objects::{JByteArray, JValue};
+
+        self.with_env(|env| {
+            let key = Self::load_or_create_key(env)?;
+            let transform = env.new_string("AES/GCM/NoPadding")?;
+            let cipher = env
+                .call_static_method(
+                    "javax/crypto/Cipher",
+                    "getInstance",
+                    "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+                    &[JValue::Object(&transform)],
+                )?
+                .l()?;
+            env.call_method(
+                &cipher,
+                "init",
+                "(ILjava/security/Key;)V",
+                &[JValue::Int(Self::ENCRYPT_MODE), JValue::Object(&key)],
+            )?;
+            let input = env.byte_array_from_slice(plaintext)?;
+            let input_obj = jni::objects::JObject::from(input);
+            let ct_obj = env
+                .call_method(&cipher, "doFinal", "([B)[B", &[JValue::Object(&input_obj)])?
+                .l()?;
+            let iv_obj = env.call_method(&cipher, "getIV", "()[B", &[])?.l()?;
+            if iv_obj.is_null() || ct_obj.is_null() {
+                return Err(jni::errors::Error::NullPtr("cipher output"));
+            }
+            let iv = env.convert_byte_array(JByteArray::from(iv_obj))?;
+            let ct = env.convert_byte_array(JByteArray::from(ct_obj))?;
+            if iv.len() != Self::GCM_IV_LEN {
+                return Err(jni::errors::Error::JavaException);
+            }
+            let mut out = Vec::with_capacity(iv.len() + ct.len());
+            out.extend_from_slice(&iv);
+            out.extend_from_slice(&ct);
+            Ok(out)
+        })
+    }
+
+    fn decrypt(
+        &self,
+        ciphertext: &[u8],
+    ) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        use jni::objects::{JByteArray, JValue};
+
+        if ciphertext.len() <= Self::GCM_IV_LEN {
+            return Err("Invalid encrypted vault payload".into());
+        }
+        let (iv_bytes, ct_bytes) = ciphertext.split_at(Self::GCM_IV_LEN);
+        self.with_env(|env| {
+            let key = Self::load_or_create_key(env)?;
+            let transform = env.new_string("AES/GCM/NoPadding")?;
+            let cipher = env
+                .call_static_method(
+                    "javax/crypto/Cipher",
+                    "getInstance",
+                    "(Ljava/lang/String;)Ljavax/crypto/Cipher;",
+                    &[JValue::Object(&transform)],
+                )?
+                .l()?;
+            let iv_arr = env.byte_array_from_slice(iv_bytes)?;
+            let iv_obj = jni::objects::JObject::from(iv_arr);
+            let spec = env.new_object(
+                "javax/crypto/spec/GCMParameterSpec",
+                "(I[B)V",
+                &[JValue::Int(Self::GCM_TAG_BITS), JValue::Object(&iv_obj)],
+            )?;
+            env.call_method(
+                &cipher,
+                "init",
+                "(ILjava/security/Key;Ljava/security/spec/AlgorithmParameterSpec;)V",
+                &[
+                    JValue::Int(Self::DECRYPT_MODE),
+                    JValue::Object(&key),
+                    JValue::Object(&spec),
+                ],
+            )?;
+            let ct_arr = env.byte_array_from_slice(ct_bytes)?;
+            let ct_obj = jni::objects::JObject::from(ct_arr);
+            let pt_obj = env
+                .call_method(&cipher, "doFinal", "([B)[B", &[JValue::Object(&ct_obj)])?
+                .l()?;
+            if pt_obj.is_null() {
+                return Err(jni::errors::Error::NullPtr("cipher plaintext"));
+            }
+            env.convert_byte_array(JByteArray::from(pt_obj))
+        })
+    }
+}
+
 pub fn pick_attachment_file() -> Result<Option<(String, String, Vec<u8>)>, String> {
     #[cfg(not(target_os = "android"))]
     {
+        use std::io::Read;
+
         let picked = rfd::FileDialog::new()
             .add_filter("Bukti (Gambar / PDF)", &["jpg", "jpeg", "png", "webp", "pdf"])
             .pick_file();
         let Some(path) = picked else {
             return Ok(None);
         };
+        let meta = fs::metadata(&path).map_err(|e| format!("Gagal membaca metadata berkas: {e}"))?;
+        if meta.len() > MAX_PICK_ATTACHMENT_BYTES {
+            return Err("Ukuran berkas melebihi batas maksimal 25 MB.".to_owned());
+        }
         let name = path
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or("bukti.jpg")
             .to_owned();
         let mime = guess_mime_from_name(&name).to_owned();
-        let bytes = fs::read(&path).map_err(|e| format!("Gagal membaca berkas: {e}"))?;
+        let file = fs::File::open(&path).map_err(|e| format!("Gagal membuka berkas: {e}"))?;
+        let mut bytes = Vec::with_capacity(meta.len().min(MAX_PICK_ATTACHMENT_BYTES) as usize);
+        file.take(MAX_PICK_ATTACHMENT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("Gagal membaca berkas: {e}"))?;
+        if bytes.len() as u64 > MAX_PICK_ATTACHMENT_BYTES {
+            return Err("Ukuran berkas melebihi batas maksimal 25 MB.".to_owned());
+        }
         Ok(Some((name, mime, bytes)))
     }
     #[cfg(target_os = "android")]

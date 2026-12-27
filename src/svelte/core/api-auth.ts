@@ -61,11 +61,11 @@ export const loginGoogleSuperAdminApi = async (idToken: string): Promise<{status
     return { status: false, message: 'Token otentikasi Google diperlukan.', data: null };
   }
 
-  const res: LoginResponse|null = await apiPost(API.LOGIN_GOOGLE, {
-    action: 'login',
-    idToken: token,
-    accessToken: token
-  });
+  const isJwt = token.split('.').length === 3;
+  const res: LoginResponse|null = await apiPost(
+    API.LOGIN_GOOGLE,
+    isJwt ? { action: 'login', idToken: token } : { action: 'login', accessToken: token }
+  );
 
   if (!res) {
     return { status: false, message: 'Tidak dapat terhubung ke server autentikasi.', data: null };

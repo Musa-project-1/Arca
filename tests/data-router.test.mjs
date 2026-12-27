@@ -428,3 +428,65 @@ test('data gateway allows superadmin audit on utama even when groups/utama root 
   assert.equal(res.body.data.log.length, 1);
   assert.equal(res.body.data.log[0].Aksi, 'LOGIN_SUPERADMIN_GOOGLE');
 });
+
+test('data gateway returns 503 during active restoreInProgress, exempts checkUpdate/restoreSnapshot, and auto-recovers stale TTL', async (t) => {
+  let restoreFields = {
+    restoreInProgress: { booleanValue: true },
+    restoreInProgressAt: { integerValue: String(Date.now()) }
+  };
+  const prevFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const path = new URL(String(url)).pathname.split('/documents/')[1];
+    const method = opts?.method || 'GET';
+    if (method === 'GET' && path === `groups/${GID_A}`) {
+      return Response.json({
+        fields: {
+          nama: { stringValue: 'Grup Test A' },
+          groupId: { stringValue: GID_A },
+          ...restoreFields
+        }
+      });
+    }
+    if (method === 'GET' && (path === `groups/${GID_A}/anggota` || path === `groups/${GID_A}/kategori` || path === `groups/${GID_A}/transaksi`)) {
+      return Response.json({ documents: [] });
+    }
+    if (method === 'GET' && path === `groups/${GID_A}/settings/app_config`) {
+      return Response.json({}, { status: 404 });
+    }
+    return prevFetch(url, opts);
+  });
+
+  const adminToken = signSession({ role: ROLES.GROUP_ADMIN, gid: GID_A }, GROUP_SESSION_TTL);
+
+  // Fresh restoreInProgress blocks read and write with 503
+  const readRes = mockRes();
+  await handler({ method: 'POST', headers: { 'x-forwarded-for': '198.51.100.20' }, body: { action: 'read', groupId: GID_A, sessionToken: adminToken } }, readRes);
+  assert.equal(readRes.statusCode, 503);
+  assert.match(readRes.body.message, /Pemulihan snapshot/i);
+
+  const writeRes = mockRes();
+  await handler({ method: 'POST', headers: { 'x-forwarded-for': '198.51.100.21' }, body: { action: 'catatAktivitas', groupId: GID_A, sessionToken: adminToken, aksi: 'LOGOUT_ADMIN' } }, writeRes);
+  assert.equal(writeRes.statusCode, 503);
+  assert.match(writeRes.body.message, /Pemulihan snapshot/i);
+
+  // checkUpdate is exempt from 503
+  const checkRes = mockRes();
+  await handler({ method: 'POST', headers: { 'x-forwarded-for': '198.51.100.22' }, body: { action: 'checkUpdate', groupId: GID_A, sessionToken: adminToken } }, checkRes);
+  assert.equal(checkRes.statusCode, 200);
+  assert.equal(checkRes.body.status, true);
+
+  // restoreSnapshot is exempt from 503 (fails validation with 400 rather than 503)
+  const restoreRes = mockRes();
+  await handler({ method: 'POST', headers: { 'x-forwarded-for': '198.51.100.23' }, body: { action: 'restoreSnapshot', groupId: GID_A, sessionToken: adminToken, snapshot: null } }, restoreRes);
+  assert.equal(restoreRes.statusCode, 400);
+
+  // Stale restoreInProgressAt (> 5 minutes ago) auto-recovers
+  restoreFields = {
+    restoreInProgress: { booleanValue: true },
+    restoreInProgressAt: { integerValue: String(Date.now() - (5 * 60_000 + 1000)) }
+  };
+  const recoveredRead = mockRes();
+  await handler({ method: 'POST', headers: { 'x-forwarded-for': '198.51.100.24' }, body: { action: 'read', groupId: GID_A, sessionToken: adminToken } }, recoveredRead);
+  assert.equal(recoveredRead.statusCode, 200);
+  assert.equal(recoveredRead.body.status, true);
+});

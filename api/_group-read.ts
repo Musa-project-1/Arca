@@ -85,7 +85,10 @@ export async function readAuditLog(gid: string, headers: FirestoreHeaders): Prom
 
   for (let page = 0; page < 60; page += 1) {
     const query = `?pageSize=100&orderBy=${encodeURIComponent('Timestamp desc')}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
-    const res = await fetch(`${FIRESTORE_BASE}/${colPath}${query}`, { headers });
+    const res = await fetch(`${FIRESTORE_BASE}/${colPath}${query}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000)
+    });
     if (page === 0 && (res.status === 404 || res.status === 501)) {
       fallback = true;
       break;

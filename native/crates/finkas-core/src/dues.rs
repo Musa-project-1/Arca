@@ -117,14 +117,14 @@ pub struct DuesLedger {
 impl DuesLedger {
     /// Total credited dues and percentage of the amount owed for this ledger's year.
     pub fn collection_progress(&self) -> (i64, i64) {
-        let expected: i64 = self.members.iter().map(|m| m.expected_total).sum();
-        let paid: i64 = self.members.iter().map(|m| m.paid_total).sum();
+        let expected: i128 = self.members.iter().map(|m| m.expected_total as i128).sum();
+        let paid: i128 = self.members.iter().map(|m| m.paid_total as i128).sum();
         let compliance_pct = if expected > 0 {
             ((100.0 * paid as f64) / expected as f64).round() as i64
         } else {
             0
         };
-        (paid, compliance_pct)
+        (paid.clamp(0, i64::MAX as i128) as i64, compliance_pct)
     }
 
     /// Compute the amount-based dues ledger matching `src/svelte/core/dues.ts:createDuesLedger`.
@@ -157,7 +157,8 @@ impl DuesLedger {
                 continue;
             }
             let key = (t.id_anggota.clone(), idx, period_year);
-            *paid_map.entry(key).or_insert(0) += t.nominal;
+            let slot = paid_map.entry(key).or_insert(0);
+            *slot = slot.saturating_add(t.nominal);
         }
 
         let (start_year, start_month_idx) = parse_kas_start(&state.kas_start)
@@ -186,7 +187,9 @@ impl DuesLedger {
             .map(|a| ledger.summarize(a))
             .collect();
         ledger.unpaid_count = members.iter().filter(|m| m.arrears > 0).count();
-        ledger.arrears = members.iter().map(|m| m.arrears).sum();
+        ledger.arrears = members
+            .iter()
+            .fold(0i64, |acc, m| acc.saturating_add(m.arrears));
         ledger.members = members;
         Ok(ledger)
     }
@@ -270,9 +273,13 @@ impl DuesLedger {
                 }
             }
         }
-        let expected_total = (months.len() as i64) * self.monthly_fee;
-        let paid_total = months.iter().map(|m| m.credited).sum();
-        let arrears = months.iter().map(|m| m.remaining).sum();
+        let expected_total = (months.len() as i64).saturating_mul(self.monthly_fee);
+        let paid_total = months
+            .iter()
+            .fold(0i64, |acc, m| acc.saturating_add(m.credited));
+        let arrears = months
+            .iter()
+            .fold(0i64, |acc, m| acc.saturating_add(m.remaining));
         let unpaid_months = months.iter().filter(|m| m.remaining > 0).count();
         let partial_months = months
             .iter()
@@ -300,8 +307,7 @@ pub fn member_total_contribution(transaksi: &[Transaksi], member_id: &str) -> i6
     transaksi
         .iter()
         .filter(|t| t.tipe_arus == "Masuk" && t.id_anggota == member_id && t.nominal > 0)
-        .map(|t| t.nominal)
-        .sum()
+        .fold(0i64, |acc, t| acc.saturating_add(t.nominal))
 }
 
 #[cfg(test)]

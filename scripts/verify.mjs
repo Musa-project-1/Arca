@@ -81,8 +81,12 @@ function readPrecacheList() {
 const precache = readPrecacheList();
 const precacheSet = new Set(precache);
 
+// Network-only modules intentionally excluded from SW precaching (bypassed in sw.js fetch handler).
+const SW_BYPASSED_MODULES = new Set(['src/pages/native-auth.js']);
+
 const clientModules = collectFiles(path.join(ROOT, 'src'), /\.js$/).map(rel);
 for (const modulePath of clientModules) {
+  if (SW_BYPASSED_MODULES.has(modulePath)) continue;
   if (!precacheSet.has(modulePath)) {
     failures.push(`sw.js: '${modulePath}' is not in LOCAL_ASSETS (works online, 404s offline).`);
   }

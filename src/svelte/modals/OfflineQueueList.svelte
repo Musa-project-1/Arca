@@ -16,19 +16,30 @@
     </div>
   {/if}
   {#each vm.items as item (item.id)}
-    <div class="pending-item">
+    <div class="pending-item" class:is-rejected={item.status === 'rejected'}>
       <div class="pending-card-row">
         <div class="flex-1">
           <div class="pending-card-top">
             <span class="queue-action-pill is-{item.tone}"><i class="ph {item.icon}" aria-hidden="true"></i> {item.label}</span>
+            {#if item.status === 'rejected'}
+              <span class="queue-action-pill is-danger"><i class="ph ph-warning-circle" aria-hidden="true"></i> Ditolak</span>
+            {/if}
             {#if item.nominal > 0}
               <span class="pending-card-amount">{formatRp(item.nominal)}</span>
             {/if}
           </div>
           <div class="pending-card-time">{item.formattedTime} · <span class="queue-gid-tag">{vm.groupId}</span></div>
           <div class="pending-card-payload">{item.summary}</div>
+          {#if item.status === 'rejected' && item.lastError}
+            <div class="pending-card-error" role="alert">{item.lastError}</div>
+          {/if}
         </div>
         <div class="flex-align-gap">
+          {#if item.status === 'rejected'}
+            <button type="button" class="btn btn-outline queue-retry-btn" data-action="retry-offline-item" data-item-id={String(item.id)} aria-label="Coba Lagi">
+              <i class="ph ph-arrow-clockwise" aria-hidden="true"></i> <span>Coba Lagi</span>
+            </button>
+          {/if}
           <button type="button" class="btn btn-outline queue-del-btn" data-action="delete-offline-item" data-item-id={String(item.id)} aria-label="Hapus">
             <i class="ph ph-trash" aria-hidden="true"></i> <span>Hapus</span>
           </button>
