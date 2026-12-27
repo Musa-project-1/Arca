@@ -1,32 +1,33 @@
 # Finkas
 
-[![CI](https://github.com/Musa-project-1/FinTrack/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Musa-project-1/FinTrack/actions/workflows/ci.yml)
-[![Native Release](https://github.com/Musa-project-1/FinTrack/actions/workflows/native-release.yml/badge.svg)](https://github.com/Musa-project-1/FinTrack/actions/workflows/native-release.yml)
-[![Latest Release](https://img.shields.io/badge/release-v2.1.4--native-0ea5e9)](https://github.com/Musa-project-1/FinTrack/releases/latest)
+[![CI](https://github.com/Musa-project-1/FinKas/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Musa-project-1/FinKas/actions/workflows/ci.yml)
+[![Native Release](https://github.com/Musa-project-1/FinKas/actions/workflows/native-release.yml/badge.svg)](https://github.com/Musa-project-1/FinKas/actions/workflows/native-release.yml)
+[![Latest Release](https://img.shields.io/badge/release-v2.1.7--native-0ea5e9)](https://github.com/Musa-project-1/FinKas/releases/latest)
 [![Live Web App](https://img.shields.io/badge/web-finkas.vercel.app-0f172a)](https://finkas.vercel.app)
 
 Aplikasi manajemen kas anggota dan kas operasional komunitas yang hadir dalam **dua edisi terpadu** di atas satu backend serverless yang sama:
 
-1. **Finkas Web (Offline-First PWA)** — dibangun dengan **Svelte 5 + TypeScript + Tailwind CSS v4 + Vite 8** di frontend dan **Vercel Serverless Functions + Google Cloud Firestore** di backend.
-2. **Finkas Native v2.1.4 (Windows, Linux, Android APK)** — **100% Pure Rust + Slint 1.19** (`finkas-core` + `finkas-app`), tanpa runtime WebView/Chromium, antrean offline SQLite WAL, penyimpanan kredensial OS Keyring, serta opsi **Mode Hemat RAM** (*Software Renderer*).
+1. **Finkas Web (Offline-First PWA `v331`)** — dibangun dengan **Svelte 5 + TypeScript + Tailwind CSS v4 + Vite 8** di frontend dan **Vercel Serverless Functions + Google Cloud Firestore** di backend.
+2. **Finkas Native v2.1.7 (Windows, Linux, Android APK/AAB)** — **100% Pure Rust + Slint 1.19** (`finkas-core` + `finkas-ui` + `finkas-app`), tanpa runtime WebView/Chromium, antrean offline SQLite WAL, enkripsi sesi **OS Keyring / Android Keystore AES-256-GCM**, serta **Pure Software Renderer** hemat RAM (~12–38 MB RAM di desktop, 0% idle CPU).
 
 > Lihat [`PRD.md`](./.github/PRD.md) untuk spesifikasi produk lengkap, [`DESIGN.md`](./.github/DESIGN.md) untuk token desain *Hybrid Kinetic*, dan [`native/README.md`](./native/README.md) untuk panduan build serta packaging aplikasi native.
 
 ---
 
-## 📦 Download / Instalasi Cepat (Native v2.1.4)
+## 📦 Download / Instalasi Cepat (Native v2.1.7)
 
-Seluruh installer resmi tersedia di **[GitHub Releases (Latest)](https://github.com/Musa-project-1/FinTrack/releases/latest)**:
+Seluruh installer resmi tersedia di **[GitHub Releases (Latest)](https://github.com/Musa-project-1/FinKas/releases/latest)**:
 
 | Platform | Paket | Catatan |
 |---|---|---|
-| **Windows (x64)** | `Finkas_2.1.4_x64-setup.exe` | Installer NSIS per-user Unicode (tanpa jendela konsol) |
-| **Linux (x64)** | `.deb` / `.rpm` / `.tar.gz` | Paket distro & arsip portabel dengan integrasi `.desktop` |
-| **Android (ARM64, disarankan)** | `Finkas_2.1.4_android-arm64.apk` | Direkomendasikan untuk ponsel Android 8.0+ (API 26+), ABI-split terkompresi ~16 MB |
-| **Android (x86_64)** | `Finkas_2.1.4_android-x86_64.apk` | Untuk emulator / perangkat x86_64 (API 26+) |
-| **Android App Bundle** | `Finkas_2.1.4_android.aab` | Bundle untuk distribusi Google Play Store |
+| **Windows (x64)** | `Finkas_2.1.7_x64-setup.exe` | Installer NSIS per-user Unicode (tanpa jendela konsol, jendela desktop *frameless*) |
+| **Linux (x64)** | `.deb` / `.rpm` / `.tar.gz` | Paket distro & arsip portabel dengan integrasi `.desktop` & migrasi OS Keyring |
+| **Android (ARM64, disarankan)** | `Finkas_2.1.7_android-arm64.apk` | Direkomendasikan untuk ponsel Android 8.0+ (API 26+), ABI-split terkompresi ~16 MB |
+| **Android (x86_64)** | `Finkas_2.1.7_android-x86_64.apk` | Untuk emulator / perangkat x86_64 (API 26+) |
+| **Android App Bundle** | `Finkas_2.1.7_android.aab` | Bundle untuk distribusi Google Play Store |
+| **Integritas Berkas** | `SHA256SUMS.txt` | Daftar checksum SHA-256 resmi seluruh paket rilis |
 
-> **Catatan migrasi Android (`v2.1.2` / `v2.1.3` → `v2.1.4`):** Mulai `v2.1.4`, paket Android ditandatangani dengan keystore rilis permanen. Pengguna yang sebelumnya memasang build debug-signed (`v2.1.2`/`v2.1.3`) harus **menyinkronkan seluruh transaksi offline terlebih dahulu**, menghapus (*uninstall*) versi lama, lalu memasang `Finkas_2.1.4_android-arm64.apk` (atau `x86_64`).
+> **Catatan upgrade Android:** Mulai `v2.1.4`, paket Android ditandatangani dengan keystore rilis permanen — pengguna **`v2.1.4`–`v2.1.6` dapat langsung upgrade ke `v2.1.7` tanpa uninstall** (sesi lama otomatis dimigrasikan ke enkripsi **Android Keystore AES-256-GCM** pada peluncuran pertama). Pengguna build debug-signed lama (`v2.1.2`/`v2.1.3`) harus **menyinkronkan seluruh transaksi offline terlebih dahulu**, menghapus (*uninstall*) versi lama, lalu memasang `Finkas_2.1.7_android-arm64.apk` (atau `x86_64`).
 >
 > **CI Signing Secrets:** Rilis bertag `v*-native` mewajibkan 4 GitHub Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, dan `ANDROID_KEY_PASSWORD` (opsional: `ANDROID_EXPECTED_CERT_SHA256` untuk verifikasi fingerprint).
 
@@ -37,13 +38,14 @@ Atau buka langsung versi web PWA di **[finkas.vercel.app](https://finkas.vercel.
 ## ✨ Fitur Utama
 
 - **Portal Onboarding & Multi-Grup Terisolasi** — Halaman showcase publik (`onboarding.html`), pemilih grup instan, transisi arah *View Transitions*, serta isolasi data dan sesi per grup via PIN 4 digit.
-- **Dashboard & Bento KPI** — Ringkasan saldo total, pemasukan/pengeluaran, tingkat kepatuhan iuran, pengeluaran terbesar, *sparkline* saldo bergulir 12 bulan (`Asia/Jakarta`, WIB), serta **4 Palet Fintech × mode Terang/Gelap/Otomatis**.
-- **Matriks Iuran 12 Bulan & Aturan Nominal Kas** — Grid 12 bulan per anggota (desktop) dan card adaptif (mobile) dengan **aturan nominal uang kas per grup (`monthlyFee`)**, cicilan (`Sebagian`), `Kas Start` grup, bulan libur (`Libur`), pagination, serta seleksi massal.
+- **Dashboard, Bento KPI & Skala Miliar** — Ringkasan saldo total, pemasukan/pengeluaran, tingkat kepatuhan iuran, pengeluaran terbesar, *sparkline* saldo bergulir 12 bulan (`Asia/Jakarta`, WIB) dengan dukungan satuan **Miliar (`M`)**, **Mode Ringkas** merata di seluruh tampilan, **Auto-Privacy Blur** (termasuk lifecycle *Recents* Android), serta **4 Palet Fintech × mode Terang/Gelap/Otomatis**.
+- **Matriks Iuran 12 Bulan & Aturan Nominal Kas** — Grid 12 bulan per anggota (desktop dengan *column crosshair*) dan card adaptif (mobile) dengan **aturan nominal uang kas per grup (`monthlyFee`)**, cicilan (`Sebagian`), `Kas Start` grup, bulan libur (`Libur`), animasi centang lunas langsung di sel, pagination, serta seleksi massal.
 - **Member Spotlight & Self-Pay** — Sematkan nama anggota untuk pantauan pribadi 12 bulan, buka struk bulan lunas, atau panduan bayar mandiri dengan pratinjau pesan WhatsApp bendahara.
-- **Wizard Transaksi 3 Langkah, QuickPay & Bukti Lampiran** — Input iuran massal 3 langkah, pencatatan operasional, *QuickPay* rapel adaptif, pratinjau selisih saldo saat edit, dan lampiran bukti tervalidasi (JPEG/PNG/WebP/PDF `<= 512 KiB`).
-- **Laporan Kas Bulanan (WIB) & Ekspor** — Kalkulasi Saldo Awal → Masuk/Keluar → Saldo Akhir WIB dengan **7 invarian integritas** (ekspor PDF/CSV otomatis diblokir jika ada baris invalid), sanitasi *formula injection* CSV, cetak rekap tahunan, dan teks pengingat WhatsApp.
-- **Master Data, Super Admin, Audit Log & Backup** — CRUD anggota/kategori/bulan libur/rekening kas, **Login Google Super Admin 1-Klik** (via loopback bridge `/native-auth` di desktop), Tab Grup & Super Admin, Audit Log, serta snapshot JSON v2 / Auto-Backup Lokal.
-- **Offline-First, Idempotensi & Mode Hemat RAM** — Transaksi offline disimpan per `groupId` dengan `operationId` idempoten (IndexedDB `finkas-offline-db` di Web, SQLite WAL di Native) serta opsi Mode Hemat RAM di desktop.
+- **Wizard Transaksi 3 Langkah, QuickPay, Hapus Massal Atomik & Bukti Lampiran** — Input iuran massal 3 langkah, pencatatan operasional, *QuickPay* rapel adaptif, pratinjau selisih saldo saat edit, **hapus transaksi massal atomik (`hapusTransaksiMassal`)**, dan lampiran bukti tervalidasi (JPEG/PNG/WebP/PDF `<= 512 KiB`, dengan batas dimensi/memori decode & filter konten aktif PDF *fail-closed*).
+- **Jejak Transparansi Kas 3-Level (Audit Log) & Pembersihan Super Admin** — Akses audit bertingkat langsung di server: **Anggota** (*Transparansi* mutasi kas & aturan iuran, tanpa IP/email), **Bendahara** (*Aktivitas Kas & Data Master*, tanpa log keamanan/IP), dan **Super Admin** (penuh termasuk keamanan & IP). Mencatat **Pelaku (`Actor`)** & **diff Sebelum → Sesudah**, *PII scrubbing*, klik baris langsung ke **Inspektor/Struk**, paginasi kursor (*Muat Lebih Banyak*), **Ekspor CSV Audit** untuk lampiran LPJ, serta **Hapus Satuan & Bersihkan Log (`> 30 Hari` / `Semua Log`)** khusus Super Admin dengan *Hold-to-Confirm* dan catatan transparan `BERSIHKAN_AUDIT`.
+- **Laporan Kas Bulanan (WIB) & Ekspor** — Kalkulasi Saldo Awal → Masuk/Keluar → Saldo Akhir WIB (agregasi `i128` di Native) dengan **7 invarian integritas** (ekspor PDF/CSV otomatis diblokir jika ada baris invalid), sanitasi *formula injection* CSV + proteksi BOM, cetak rekap tahunan, dan teks pengingat WhatsApp.
+- **Master Data, Super Admin & Snapshot Backup** — CRUD anggota/kategori/bulan libur/rekening kas, **Login Google Super Admin 1-Klik** (via loopback bridge `/native-auth` di desktop), Tab Grup & Super Admin, serta snapshot JSON v2 / Auto-Backup Lokal dengan proteksi `restoreInProgress` HTTP `503`.
+- **Offline-First, Karantina Antrean & UI Tactile Native** — Transaksi offline disimpan per `groupId` dengan `operationId` idempoten (IndexedDB `finkas-offline-db` dengan karantina item ditolak di Web, SQLite WAL `busy_timeout` di Native), jendela desktop *frameless* dengan ikon Lucide, *snapshot wipe* tema & pindah halaman (`180ms`), 7 *micro-animation* 0% idle CPU, dan 4-tier Android Haptics (`SelectionTick`).
 
 ---
 
@@ -62,10 +64,11 @@ Seluruh operasi membaca dan menulis melewati Vercel Serverless Functions di `api
 | Sesi & Token | Token HMAC bertanda tangan dengan TTL, `jti`, dan pencabutan sisi server (`revokedAfter`) lewat `api/_session.ts` |
 | Kredensial | Password pengurus, password master, dan PIN grup di-hash dengan `scrypt` (`groups/{gid}/private/config`, `settings/app_config`) |
 | Google Super Admin | Verifikasi token Google OAuth terhadap whitelist email server-only (`api/login-google.ts`) |
-| Pembatasan Percobaan | Rate limiter atomik sisi server di Firestore per grup & per IP (`_ratelimit`) dengan perilaku fail-closed |
-| Idempotensi & Integritas | Entropi ID `>= 64-bit`, `fsCreateIfAbsent` untuk cegah duplikat iuran, serta receipt atomik per `operationId` (`api/_transaction-idempotency.ts`) |
-| Proteksi Klien & HTTP | Sanitasi formula CSV (`=`, `+`, `-`, `@`, `\t`, `\r`), zero `.innerHTML` di handler/renderer/form, plus CSP, HSTS, dan `X-Frame-Options: DENY` di `vercel.json` |
-| Aplikasi Native & CI | Penyimpanan token via OS Keyring (Windows Credential Manager / Linux Secret Service; `FileVault` di Android), isolasi CSP loopback `/native-auth` (`form-action 'self' http://127.0.0.1:*` tanpa skrip inline), serta pin commit SHA di GitHub Actions |
+| Pembatasan Percobaan | Rate limiter atomik sisi server di Firestore per grup & per IP (`_ratelimit`) dengan perilaku fail-closed; lockout global master terpisah dari gagal login grup (`SEC-01`) |
+| Idempotensi & Integritas | Entropi ID `>= 64-bit`, `fsCreateIfAbsent` untuk cegah duplikat iuran, receipt atomik per `operationId` (`api/_transaction-idempotency.ts`), dan guard HTTP `503` saat `restoreSnapshot` multi-batch berlangsung |
+| Audit 3-Level & Lampiran | Penyaringan peran & *PII scrubbing* audit di server (`api/_group-read.ts`), penghapusan audit khusus Super Admin (`SUPERADMIN_WRITE_ACTIONS`), serta filter konten aktif PDF *fail-closed* (`api/_attachments.ts`) & batas memori decode di Native |
+| Proteksi Klien & HTTP | Sanitasi formula CSV (`=`, `+`, `-`, `@`, `\t`, `\r`, BOM), zero `.innerHTML` di handler/renderer/form, plus CSP, HSTS, dan `X-Frame-Options: DENY` di `vercel.json` |
+| Aplikasi Native & Supply Chain | Brankas sesi **Windows Credential Manager**, **Linux Secret Service** (migrasi non-sticky dari berkas lama), dan **Android Keystore AES-256-GCM (`FKV1`)** via JNI; isolasi CSP loopback `/native-auth`; seluruh GitHub Actions dipin ke commit SHA penuh, `cargo audit` di CI, dan checksum **`SHA256SUMS.txt`** pada rilis |
 
 ---
 
@@ -73,10 +76,10 @@ Seluruh operasi membaca dan menulis melewati Vercel Serverless Functions di `api
 
 | Layer | Teknologi |
 |---|---|
-| **Web Frontend** | Svelte 5 (`^5.59.1`, `48` komponen `.svelte` & `97` modul `.ts`), TypeScript strict (`tsc --noEmit` + `svelte-check --tsgo`), Vite 8 MPA (`^8.3.8`), Tailwind CSS v4 (`31` file CSS / `29` partial), Service Worker (`sw.js` → `dist/sw.js`), IndexedDB |
-| **Native Desktop & Android** | Pure Rust + Slint `1.19` (`finkas-core` + `finkas-app` v2.1.4), SQLite WAL offline queue, OS Keyring, `tokio`, `tray-icon`, `rfd`, NSIS (Windows), `.deb`/`.rpm`/`.tar.gz` (Linux), Gradle + `NativeActivity` (Android API 26+) |
-| **Backend & Database** | Vercel Serverless Functions TypeScript (Node.js native TS ESM di `api/`), Google Cloud Firestore REST via Service Account |
-| **Testing & Verifikasi** | `node --test` (`245` uji: `244` lulus, `1` dilewati tanpa `CHROME_BIN`) + **Vitest** (`338` uji di `43` file) + **`cargo test`** (`79` uji: `41` `finkas-app`, `34` `finkas-core`, `4` integrasi akuntansi) + `slint-viewer --check` + `scripts/verify.mjs` |
+| **Web Frontend** | Svelte 5 (`^5.59.1`, `48` komponen `.svelte` & `97` modul `.ts`), TypeScript strict (`tsc --noEmit` + `svelte-check --tsgo`), Vite 8 MPA (`^8.3.8`), Tailwind CSS v4 (`31` file CSS / `29` partial), Service Worker (`sw.js` `v331` → `dist/sw.js`), IndexedDB |
+| **Native Desktop & Android** | Pure Rust + Slint `1.19` (`finkas-core` + `finkas-ui` + `finkas-app` v2.1.7), SQLite WAL offline queue, OS Keyring & Android Keystore AES-256-GCM, `tokio`, `tray-icon`, `rfd`, NSIS (Windows), `.deb`/`.rpm`/`.tar.gz` (Linux), Gradle + `NativeActivity` (Android API 26+) |
+| **Backend & Database** | Vercel Serverless Functions TypeScript (`18` modul ESM di `api/`), Google Cloud Firestore REST via Service Account |
+| **Testing & Verifikasi** | `node --test` (`262` uji: `261` lulus, `1` dilewati tanpa `CHROME_BIN`) + **Vitest** (`349` uji di `44` file) + **`cargo test`** (`147` uji: `89` `finkas-app`, `54` `finkas-core`, `4` integrasi akuntansi) + `slint-viewer --check` + `scripts/verify.mjs` |
 
 ---
 
@@ -84,8 +87,8 @@ Seluruh operasi membaca dan menulis melewati Vercel Serverless Functions di `api
 
 ```
 ├── .github/                      # Workflow CI & native-release, PRD.md, DESIGN.md, & firestore.rules
-├── api/                          # Vercel serverless functions TypeScript (gateway Firestore)
-│   ├── data.ts                   # Gateway data terautentikasi (baca/tulis per grup)
+├── api/                          # Vercel serverless functions TypeScript (18 modul gateway Firestore)
+│   ├── data.ts                   # Gateway data terautentikasi (baca/tulis per grup & audit 3-level)
 │   ├── login.ts, login-google.ts # Autentikasi pengurus, master admin & Google Super Admin
 │   ├── create-group.ts           # Manajemen grup (khusus Super Admin)
 │   ├── verify-group-pin.ts       # Verifikasi PIN 4 digit per grup
@@ -93,9 +96,10 @@ Seluruh operasi membaca dan menulis melewati Vercel Serverless Functions di `api
 ├── assets/                       # Aset visual aplikasi web & onboarding
 ├── fonts/                        # Font lokal self-hosted (Plus Jakarta Sans, JetBrains Mono, Phosphor)
 ├── icons/                        # Ikon aplikasi & PWA manifest
-├── native/                       # Workspace Pure Rust + Slint v2.1.4 (tanpa WebView/Chromium)
-│   ├── crates/finkas-core/       # Logika domain murni, API proxy, SQLite WAL queue, vault, ekspor, updater
-│   ├── crates/finkas-app/        # Aplikasi GUI Slint 1.19 (desktop binary + Android cdylib)
+├── native/                       # Workspace Pure Rust + Slint v2.1.7 (tanpa WebView/Chromium)
+│   ├── crates/finkas-core/       # Logika domain murni, API proxy, SQLite WAL queue, vault FKV1, ekspor, updater
+│   ├── crates/finkas-ui/         # Crate UI Slint 1.19 terkompilasi terpisah untuk build inkremental cepat
+│   ├── crates/finkas-app/        # Aplikasi GUI Slint 1.19 (desktop binary + Android cdylib + JNI Keystore/haptics)
 │   ├── packaging/                # Konfigurasi NSIS (Windows), .deb/.rpm/.tar.gz (Linux), & Gradle (Android)
 │   ├── releases/                 # Catatan rilis untuk tag `v*-native`
 │   └── README.md                 # Panduan build, konfigurasi, & packaging native
@@ -117,8 +121,8 @@ Seluruh operasi membaca dan menulis melewati Vercel Serverless Functions di `api
 │   ├── pages/                    # Template statis 404.html, offline.html, native-auth.html & boot-theme scripts
 │   ├── types/                    # Tipe domain global (finkas.d.ts)
 │   └── sw-register.js            # Registrasi Service Worker
-├── tests/                        # Suite node:test (245 uji) + Vitest Svelte (tests/svelte/, 338 uji) + Playwright smoke
-└── sw.js                         # Template Service Worker (precache & lifecycle offline)
+├── tests/                        # Suite node:test (262 uji) + Vitest Svelte (tests/svelte/, 349 uji) + Playwright smoke
+└── sw.js                         # Template Service Worker (v331 — precache & lifecycle offline)
 ```
 
 ---
@@ -131,12 +135,12 @@ Seluruh operasi membaca dan menulis melewati Vercel Serverless Functions di `api
 npm run check                  # 1 perintah lengkap: build MPA + verify + typecheck (tsc strict & svelte-check) + uji Node & Vitest
 npm run typecheck              # Jalankan `tsc --noEmit` (strict) + `svelte-check --tsgo`
 npm run build                  # Build Vite MPA ke `dist/` + generate `dist/sw.js` precache manifest
-npm test                       # Jalankan `npm run test:node` (245 uji) + `npm run test:vitest` (338 uji)
+npm test                       # Jalankan `npm run test:node` (262 uji) + `npm run test:vitest` (349 uji)
 npm run release                # Naikkan versi cache/aset & sw.js (bump.mjs), lalu jalankan `npm run check`
 python3 tests/browser/smoke.py # Jalankan smoke test Playwright terhadap `dist/` (Desktop & Mobile)
 ```
 
-### Native (Pure Rust + Slint v2.1.4)
+### Native (Pure Rust + Slint v2.1.7)
 
 ```bash
 cargo test --manifest-path native/Cargo.toml --workspace

@@ -18,17 +18,18 @@ Finkas v2.1.7 runs as a **100% pure Rust + Slint** application (`crates/finkas-a
 ## Features (`finkas-app` v2.1.7)
 
 - **Responsive Desktop & Mobile Layouts:**
-  - Desktop (`>= 860px`): Collapsible left sidebar, top bar with `Ctrl+K` Command Palette, main ledger canvas, docked right inspector, system tray icon, and 28px status bar.
-  - Mobile / Android (`< 860px`): Top bar group-picker sheet, safe-area insets for status/gesture bars, bottom navigation bar with **Lainnya** sheet for Master Data, Offline Queue, Audit Log, transaction entry, and Settings.
-- **Ledger & Admin Views:** Status Iuran (13-column matrix with bulk dues entry), Riwayat Kas (with formula-safe CSV export), Statistik (12-month cashflow and compliance charts), Laporan Kas Bulanan (WIB, blocks CSV/print on invalid entries), Master Data, Antrean Offline (per-group SQLite WAL queue), Audit Log (Super Admin), and Pengaturan & Backup.
-- **Motion & Kasi Mascot:** Ambient aurora, staggered card entrances, KPI odometer rolls, liquid save button, verified save medallion, toast queue, and interactive Kasi mascot with 60 FPS rig animation.
+  - Desktop (`>= 860px`): Frameless custom window with integrated controls, collapsible left sidebar with Lucide icons, top bar with `Ctrl+K` Command Palette, main ledger canvas, docked right inspector, system tray icon, and 28px status bar.
+  - Mobile / Android (`< 860px`): Top bar group-picker sheet, safe-area insets for status/gesture bars, bottom navigation bar with **Lainnya** sheet for Master Data, Offline Queue, Aktivitas Kas / Audit Log, transaction entry, and Settings.
+- **Ledger, Transparency & Admin Views:** Status Iuran (13-column matrix with column crosshair, in-place `CheckmarkDraw` & `Lunas` pulse, and bulk dues entry), Riwayat Kas (with atomic bulk delete and formula-safe CSV export), Statistik (12-month cashflow, billion-rupiah `M` ticks, and compliance charts), Laporan Kas Bulanan (WIB `i128` aggregation, blocks CSV/print on invalid entries), Master Data, Antrean Offline (per-group SQLite WAL queue with quarantine & `busy_timeout`), **3-Level Aktivitas Kas / Log Audit** (Member transparency, Bendahara operational audit, Super Admin security + click-to-Struk + cursor pagination + CSV export + Super Admin cleanup), and Pengaturan & Auto-Backup.
+- **Motion, Canvas Styles & Kasi Mascot:** Static canvas background patterns (`Polos`, `Dot Matrix`, `Kisi Grid`, `Garis Halus`, `Aurora`), Left-to-Right theme snapshot wipe, `180ms` workspace-cropped directional page wipe, paired slide-up/down floating bulk docks, KPI odometer rolls, liquid save button, verified save medallion, deduplicated toast stack, interactive Kasi mascot, and **4-tier Android haptics** (`LightTick`, `SelectionTick`, `Success`, `Error`) — all at **0% idle CPU**.
 - **Shortcuts (Desktop):** `Ctrl+N` (new transaction), `Ctrl+K` (command palette), `Ctrl+R` (refresh/sync), `Ctrl+1`–`5` (primary views), `Ctrl+Shift+P` (privacy mode), and `Esc` (close overlay/sheet).
 
 ## Data and security
 
-- `crates/finkas-core` restricts API calls to the configured HTTPS origin, rejects redirects, and validates external links (WhatsApp, public Finkas origins, and GitHub releases).
+- `crates/finkas-core` restricts API calls to the configured HTTPS origin, rejects redirects, bounds attachment reads/decodes (`8192×8192`, `64 MiB` decode cap, `25 MiB` file pick cap, `10 MiB` Base64 cap), and validates external links (WhatsApp, public Finkas origins, and GitHub releases).
 - **App data directory:** Both v1.x and v2.x share `id.finkas.app` (`%LOCALAPPDATA%\id.finkas.app` on Windows, `${XDG_DATA_HOME:-~/.local/share}/id.finkas.app` on Linux, and Android `internal_data_path()`), preserving offline queues, preferences, and backup configuration across upgrades.
-- **Vault modes:** Windows uses Credential Manager (`os-keyring`). Linux uses Secret Service when available and can fall back to private files. **Android currently uses plaintext app-private files (`FileVault`)** until Keystore-backed storage is implemented.
+- **Vault modes:** Windows uses Credential Manager (`os-keyring`). Linux checks Secret Service first and automatically migrates & removes legacy plaintext fallback files when Secret Service becomes available. **Android encrypts vault entries at rest with Android Keystore AES-256-GCM (`FKV1`) via JNI**, migrating legacy `v2.1.x` plaintext files automatically on first launch.
+- **Auto-Privacy Blur:** Wired directly to desktop focus loss and Android lifecycle (`Pause`, `Stop`, `LostFocus`) so cash balances stay masked in Android Recents.
 - **Local backups:** Auto-backup and JSON v2 snapshots store plaintext ledger and attachment data. Choose a private or encrypted directory.
 
 ## Building & running locally
@@ -115,7 +116,7 @@ gradle --project-dir native/packaging/android --no-daemon -PfinkasVersion=2.1.7 
 
 ## CI releases
 
-Run **Actions → Native release → Run workflow** with an optional `api_base_url`, or push a tag matching `v*-native`. `.github/workflows/native-release.yml` uses `concurrency` (`cancel-in-progress: true`) and `Swatinem/rust-cache` across jobs, verifies web/API checks and the full Rust workspace, builds Windows (`.exe` NSIS), Linux (`.deb`, `.rpm`, `.tar.gz`), and Android (ABI-split `.apk` + `.aab`), and publishes the release as **Latest** only when all four jobs succeed, using notes from `native/releases/${GITHUB_REF_NAME}.md`.
+Run **Actions → Native release → Run workflow** with an optional `api_base_url`, or push a tag matching `v*-native`. `.github/workflows/native-release.yml` pins every GitHub Action to a full commit SHA and pins NSIS, uses `concurrency` (`cancel-in-progress: false` so concurrent tags never cancel an in-flight release) and `Swatinem/rust-cache` across jobs, verifies web/API checks and the full Rust workspace, builds Windows (`.exe` NSIS), Linux (`.deb`, `.rpm`, `.tar.gz`), and Android (ABI-split `.apk` + `.aab`), generates **`SHA256SUMS.txt`**, and publishes the release as **Latest** only when all jobs succeed, using notes from `native/releases/${GITHUB_REF_NAME}.md`.
 
 ### Required Android signing secrets (tagged releases)
 
