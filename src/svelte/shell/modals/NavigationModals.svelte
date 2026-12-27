@@ -79,13 +79,13 @@
               <span class="nav-badge-tag is-super">SUPERADMIN</span>
             </button>
 
-            <button type="button" class="nav-item superadmin-only" data-action="open-audit-log" data-keywords="audit log jejak aktivitas histori admin superadmin" onclick={fromMenu(openAuditLogModal)}>
+            <button type="button" class="nav-item" data-action="open-audit-log" data-keywords="audit log jejak aktivitas histori transparansi kas admin superadmin" onclick={fromMenu(openAuditLogModal)}>
               <span class="nav-ico is-secondary"><i class="ph ph-list-magnifying-glass" aria-hidden="true"></i></span>
               <div class="nav-item-content">
-                <span class="nav-txt" data-i18n="nav.audit.title">Log Aktivitas</span>
-                <small class="nav-sub" data-i18n="nav.audit.sub">Riwayat perubahan data dan jejak audit pengurus</small>
+                <span class="nav-txt" data-i18n="nav.audit.title">Aktivitas Kas</span>
+                <small class="nav-sub" data-i18n="nav.audit.sub">Jejak transparansi &amp; audit perubahan data kas</small>
               </div>
-              <span class="nav-badge-tag is-super">SUPERADMIN</span>
+              <i class="ph ph-caret-right nav-chev" aria-hidden="true"></i>
             </button>
 
             <button type="button" class="nav-item admin-only" data-action="open-offline-queue" data-keywords="antrean offline pending sinkron koneksi internet database" onclick={fromMenu(openOfflineQueueModal)}>

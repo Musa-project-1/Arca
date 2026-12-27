@@ -10,6 +10,7 @@
  */
 import type { FirestoreHeaders, Transaksi } from '../src/types/finkas.d.ts';
 import type { FirestoreWrite } from './_sa.ts';
+import type { VerifiedSessionClaims } from './_session.ts';
 import {
   docName,
   encodeFields,
@@ -25,6 +26,7 @@ import {
   CATEGORIES_COLLECTION,
   MEMBERS_COLLECTION,
   TRANSACTIONS_COLLECTION,
+  auditMetaFromSession,
   col,
   iuranId,
   newId,
@@ -55,6 +57,33 @@ import {
 /* ── Transactions ────────────────────────────────────────────────── */
 
 type Payload = Record<string, any>;
+
+const fmtRp = (n: unknown) => `Rp${Math.round(Number(n || 0)).toLocaleString('id-ID')}`;
+
+const formatTrxPeriod = (bulan: unknown, tahun: unknown) => {
+  const b = String(bulan || '').trim();
+  const t = String(tahun || '').trim();
+  if (!b || b === '-' || !t || t === '-') return '-';
+  return `${b} ${t}`;
+};
+
+const formatTambahDetail = (doc: Record<string, any>) => {
+  const info = [
+    doc.Bulan_Iuran && doc.Bulan_Iuran !== '-' && doc.Tahun_Iuran && doc.Tahun_Iuran !== '-'
+      ? `Iuran ${doc.Bulan_Iuran} ${doc.Tahun_Iuran}`
+      : '',
+    doc.Keterangan
+  ].filter(Boolean).join(' · ') || doc.ID_Transaksi;
+  return `${doc.Tipe_Arus} ${fmtRp(doc.Nominal)} (${info})`;
+};
+
+const formatBulkDetail = (items: Array<{ nominal: number; bulanIuran?: string; tahunIuran?: string }>, extra?: string) => {
+  const totalNominal = items.reduce((sum, item) => sum + (Number(item.nominal) || 0), 0);
+  const periods = new Set(items.map((item) => formatTrxPeriod(item.bulanIuran, item.tahunIuran)));
+  const uniformPeriod = periods.size === 1 ? [...periods][0] : '';
+  const periodPart = uniformPeriod && uniformPeriod !== '-' ? ` · ${uniformPeriod}` : '';
+  return `${items.length} iuran${periodPart} · ${fmtRp(totalNominal)}${extra ? ` (${extra})` : ''}`;
+};
 
 /** Verify every referenced category exists in the group and matches the transaction flow direction. */
 async function verifyCategories(
@@ -93,9 +122,11 @@ async function verifyCategories(
   return null;
 }
 
-export async function addTransaction(gid: string, payload: Payload, headers: FirestoreHeaders) {
+export async function addTransaction(gid: string, payload: Payload, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const input = parseTransactionInput(payload?.dataForm);
   if ('error' in input) return fail(input.error);
+
+  const meta = auditMetaFromSession(session);
 
   const rawOpId = payload?.operationId ?? payload?.dataForm?.operationId;
   const parsedOp = parseOperationId(rawOpId);
@@ -138,7 +169,7 @@ export async function addTransaction(gid: string, payload: Payload, headers: Fir
       await fsPatch(`${col(gid, TRANSACTIONS_COLLECTION)}/${idTrx}`, doc, headers);
     }
 
-    await writeAuditLog(gid, 'TAMBAH_TRANSAKSI', `${doc.Tipe_Arus} Rp${doc.Nominal} (${doc.Keterangan || doc.Bulan_Iuran})`, headers);
+    await writeAuditLog(gid, 'TAMBAH_TRANSAKSI', formatTambahDetail(doc), headers, { ...meta, targetId: doc.ID_Transaksi });
     return ok('Transaksi disimpan.', doc);
   }
 
@@ -204,11 +235,17 @@ export async function addTransaction(gid: string, payload: Payload, headers: Fir
     throw err;
   }
 
-  await writeAuditLog(gid, 'TAMBAH_TRANSAKSI', `${doc.Tipe_Arus} Rp${doc.Nominal} (${doc.Keterangan || doc.Bulan_Iuran})`, headers);
+  await writeAuditLog(gid, 'TAMBAH_TRANSAKSI', formatTambahDetail(doc), headers, { ...meta, targetId: doc.ID_Transaksi });
   return response;
 }
 
-export async function addAtomicBulk(gid: string, listTrx: Array<Record<string, any>>, operationId: string, headers: FirestoreHeaders) {
+export async function addAtomicBulk(
+  gid: string,
+  listTrx: Array<Record<string, any>>,
+  operationId: string,
+  headers: FirestoreHeaders,
+  session?: VerifiedSessionClaims | null
+) {
   if (listTrx.length > MAX_BULK_TRANSACTIONS) return fail(`Maksimal ${MAX_BULK_TRANSACTIONS} transaksi per permintaan massal.`);
 
   const parsed: TransactionInput[] = [];
@@ -323,11 +360,17 @@ export async function addAtomicBulk(gid: string, listTrx: Array<Record<string, a
     throw err;
   }
 
-  await writeAuditLog(gid, 'TAMBAH_IURAN_MASSAL', `${rows.length} iuran dicatat (operasi ${operationId})`, headers);
+  await writeAuditLog(
+    gid,
+    'TAMBAH_IURAN_MASSAL',
+    formatBulkDetail(parsed, `operasi ${operationId}`),
+    headers,
+    auditMetaFromSession(session)
+  );
   return response;
 }
 
-export async function addBulkTransactions(gid: string, payload: Payload, headers: FirestoreHeaders) {
+export async function addBulkTransactions(gid: string, payload: Payload, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   let listTrx = Array.isArray(payload?.listTrx)
     ? payload.listTrx
     : (Array.isArray(payload?.transaksiList) ? payload.transaksiList : []);
@@ -346,7 +389,7 @@ export async function addBulkTransactions(gid: string, payload: Payload, headers
   if (parsedOp.error) return fail(parsedOp.error);
   const operationId = parsedOp.id;
 
-  if (operationId) return addAtomicBulk(gid, listTrx, operationId, headers);
+  if (operationId) return addAtomicBulk(gid, listTrx, operationId, headers, session);
 
   const parsed: TransactionInput[] = [];
   for (const raw of listTrx) {
@@ -415,10 +458,12 @@ export async function addBulkTransactions(gid: string, payload: Payload, headers
   );
 
   let insertedCount = 0;
+  const insertedItems: TransactionInput[] = [];
   for (let i = 0; i < writeResults.length; i += 1) {
     const r = writeResults[i];
     if (r.status === 'fulfilled' && r.value.ok) {
       insertedCount += 1;
+      insertedItems.push(accepted[i]);
     } else {
       if (r.status === 'rejected') {
         console.error('[finkas] addBulkTransactions row write failed:', accepted[i].idAnggota, r.reason?.message);
@@ -427,11 +472,18 @@ export async function addBulkTransactions(gid: string, payload: Payload, headers
     }
   }
 
-  await writeAuditLog(gid, 'TAMBAH_IURAN_MASSAL', `${insertedCount} iuran dicatat, ${skipped.length} dilewati`, headers);
+  const bulkExtra = skipped.length > 0 ? `${skipped.length} dilewati` : undefined;
+  await writeAuditLog(
+    gid,
+    'TAMBAH_IURAN_MASSAL',
+    formatBulkDetail(insertedItems, bulkExtra),
+    headers,
+    auditMetaFromSession(session)
+  );
   return ok(`${insertedCount} transaksi massal berhasil disimpan.`, { inserted: insertedCount, skipped });
 }
 
-export async function editTransaction(gid: string, payload: Payload, headers: FirestoreHeaders) {
+export async function editTransaction(gid: string, payload: Payload, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const parsedTarget = parseDocId(payload?.idTransaksi ?? payload?.dataForm?.idTransaksi);
   if (parsedTarget.error || !parsedTarget.id) return fail(parsedTarget.error || 'ID transaksi tidak valid.');
   const idTarget = parsedTarget.id;
@@ -643,7 +695,34 @@ export async function editTransaction(gid: string, payload: Payload, headers: Fi
     }
   }
 
-  await writeAuditLog(gid, 'EDIT_TRANSAKSI', `ID: ${idTarget}${targetId !== idTarget ? ` -> ${targetId}` : ''}`, headers);
+  const changes: string[] = [];
+  if (String(existing.Tipe_Arus || '') !== String(input.tipeArus || '')) {
+    changes.push(`Tipe: ${existing.Tipe_Arus || '-'} → ${input.tipeArus}`);
+  }
+  if (Number(existing.Nominal || 0) !== Number(input.nominal || 0)) {
+    changes.push(`Nominal: ${fmtRp(existing.Nominal)} → ${fmtRp(input.nominal)}`);
+  }
+  const oldPer = formatTrxPeriod(existing.Bulan_Iuran, existing.Tahun_Iuran);
+  const newPer = formatTrxPeriod(input.bulanIuran, input.tahunIuran);
+  if (oldPer !== newPer) {
+    changes.push(`Periode: ${oldPer} → ${newPer}`);
+  }
+  const oldKet = String(existing.Keterangan || '');
+  const newKet = String(input.keterangan || '');
+  if (oldKet !== newKet) {
+    changes.push(`Ket: "${oldKet}" → "${newKet}"`);
+  }
+  const diffText = changes.length > 0
+    ? changes.join(' · ')
+    : `${input.tipeArus} ${fmtRp(input.nominal)} diperbarui`;
+  const idSuffix = `(ID: ${idTarget}${targetId !== idTarget ? ` -> ${targetId}` : ''})`;
+  await writeAuditLog(
+    gid,
+    'EDIT_TRANSAKSI',
+    `${diffText} ${idSuffix}`,
+    headers,
+    { ...auditMetaFromSession(session), targetId }
+  );
   return response;
 }
 
@@ -656,7 +735,7 @@ const DELETE_AUDIT: Record<string, string> = {
   [CATEGORIES_COLLECTION]: 'HAPUS_KATEGORI'
 };
 
-export async function deleteDocument(gid: string, payload: Payload, headers: FirestoreHeaders) {
+export async function deleteDocument(gid: string, payload: Payload, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const rawCollection = payload?.targetCollection;
   const collection = typeof rawCollection === 'string' ? rawCollection.trim() : '';
   if (!collection || collection.length > 20 || !DELETABLE.includes(collection)) {
@@ -742,14 +821,25 @@ export async function deleteDocument(gid: string, payload: Payload, headers: Fir
     await fsDelete(`${col(gid, collection)}/${id}`, headers);
   }
 
-  await writeAuditLog(gid, DELETE_AUDIT[collection], `ID: ${id}`, headers);
+  let deleteDetail = `ID: ${id}`;
+  if (collection === TRANSACTIONS_COLLECTION) {
+    const label = existing.Keterangan || (existing.Bulan_Iuran && existing.Bulan_Iuran !== '-'
+      ? `Iuran ${existing.Bulan_Iuran} ${existing.Tahun_Iuran || ''}`.trim()
+      : 'Tanpa keterangan');
+    deleteDetail = `${existing.Tipe_Arus || 'Transaksi'} ${fmtRp(existing.Nominal)} · ${label} (ID: ${id})`;
+  } else if (collection === MEMBERS_COLLECTION) {
+    deleteDetail = `${existing.Nama_Anggota || id} (ID: ${id})`;
+  } else if (collection === CATEGORIES_COLLECTION) {
+    deleteDetail = `${existing.Nama_Kategori || id} (${existing.Tipe || '-'}) (ID: ${id})`;
+  }
+  await writeAuditLog(gid, DELETE_AUDIT[collection], deleteDetail, headers, { ...auditMetaFromSession(session), targetId: id });
   return response;
 }
 
 export const MAX_BULK_DELETE_TRANSACTIONS = 200;
 const BULK_DELETE_FETCH_CHUNK = 25;
 
-export async function deleteBulkTransactions(gid: string, payload: Payload, headers: FirestoreHeaders) {
+export async function deleteBulkTransactions(gid: string, payload: Payload, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const rawIds = Array.isArray(payload?.ids)
     ? payload.ids
     : (Array.isArray(payload?.idTransaksiList) ? payload.idTransaksiList : []);
@@ -787,6 +877,7 @@ export async function deleteBulkTransactions(gid: string, payload: Payload, head
 
   const existingIds: string[] = [];
   const notFoundIds: string[] = [];
+  let totalNominal = 0;
   for (let i = 0; i < normalizedIds.length; i += BULK_DELETE_FETCH_CHUNK) {
     const chunk = normalizedIds.slice(i, i + BULK_DELETE_FETCH_CHUNK);
     const results = await Promise.all(
@@ -798,6 +889,7 @@ export async function deleteBulkTransactions(gid: string, payload: Payload, head
     for (const { id, doc } of results) {
       if (doc && (!doc.groupId || doc.groupId === gid)) {
         existingIds.push(id);
+        totalNominal += Number(doc.Nominal || 0);
       } else {
         notFoundIds.push(id);
       }
@@ -837,7 +929,7 @@ export async function deleteBulkTransactions(gid: string, payload: Payload, head
     throw err;
   }
 
-  const summary = `${existingIds.length} transaksi (${existingIds.slice(0, 5).join(', ')}${existingIds.length > 5 ? ', ...' : ''})`;
-  await writeAuditLog(gid, 'HAPUS_TRANSAKSI_MASSAL', summary, headers);
+  const summary = `${existingIds.length} transaksi (total ${fmtRp(totalNominal)}) — ${existingIds.slice(0, 4).join(', ')}${existingIds.length > 4 ? ', ...' : ''}`;
+  await writeAuditLog(gid, 'HAPUS_TRANSAKSI_MASSAL', summary, headers, auditMetaFromSession(session));
   return response;
 }

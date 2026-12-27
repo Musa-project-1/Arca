@@ -98,16 +98,25 @@ test('provisioning, audit, credential rotation and deletion stay within the auth
   for (const [local, foreign] of [[alpha, beta], [beta, alpha]]) {
     for (const token of [local.member, local.admin]) {
       await access(local.id, token, 'read');
-      await access(local.id, token, 'audit', 403);
+      const localAudit = await access(local.id, token, 'audit', 200);
+      if (token === local.member) {
+        assert.equal(localAudit.data.level, 'member');
+        assert.deepEqual(localAudit.data.log, []);
+      } else {
+        assert.equal(localAudit.data.level, 'group_admin');
+        assert.deepEqual(localAudit.data.log.map(row => row.Aksi), ['BUAT_GRUP']);
+        assert.equal(localAudit.data.log[0].Actor, 'Super Admin');
+      }
       for (const action of ['read', 'checkUpdate', 'readAttachment', 'tambahTransaksi',
         'uploadAttachment', 'exportSnapshot', 'audit']) {
         await access(foreign.id, token, action, 403);
       }
     }
     const logs = records(db, local.id, 'audit_log');
-    assert.deepEqual(logs.map(row => row.Aksi).sort(), ['BUAT_GRUP', 'LOGIN_ADMIN', 'PIN_BENAR']);
+    assert.deepEqual(logs.map(row => row.Aksi).sort(), ['BUAT_GRUP', 'LOGIN_ADMIN']);
     for (const log of logs) assert.equal(log.groupId, local.id);
-    assert.deepEqual(new Set((await access(local.id, master, 'audit')).data.log), new Set(logs));
+    const superAudit = (await access(local.id, master, 'audit')).data.log;
+    assert.deepEqual(superAudit.map(row => row.ID_Log).sort(), logs.map(row => row.ID_Log).sort());
   }
   await post(login, { groupId: 'GRP-GHOST', password: 'incorrect' }, 401);
   const failed = records(db, 'utama', 'audit_log').filter(row => row.Aksi === 'LOGIN_GAGAL');

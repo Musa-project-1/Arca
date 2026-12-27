@@ -10,6 +10,7 @@ import { enforceSameOrigin, parseBody, sendJson, type JsonBody } from './_http.t
 import type { ApiRequest, ApiResponse, FirestoreHeaders } from '../src/types/finkas.d.ts';
 import { encodeFields, fsCommit, fsGet, fsPatch, requireFirestoreHeaders, resourceName } from './_sa.ts';
 import {
+  auditMetaFromSession,
   deleteGroupTree,
   groupDoc,
   isValidGroupId,
@@ -23,7 +24,7 @@ import {
   writeAuditLog
 } from './_store.ts';
 import { DEFAULT_MONTHLY_FEE } from '../src/svelte/core/config.ts';
-import { ROLES, hashSecret, isSessionRevoked, readSession } from './_session.ts';
+import { ROLES, hashSecret, isSessionRevoked, readSession, type VerifiedSessionClaims } from './_session.ts';
 
 const MAX_GROUP_NAME = 60;
 const MIN_ADMIN_PASSWORD = 6;
@@ -46,7 +47,7 @@ const isValidEmail = (email: unknown) => {
 
 /* ── Actions ─────────────────────────────────────────────────────── */
 
-async function createGroup(body: JsonBody, headers: FirestoreHeaders) {
+async function createGroup(body: JsonBody, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const nama = cleanName(body?.nama);
   const pin = strictPin(body?.pin);
   const adminEmail = String(body?.adminEmail || '').trim().toLowerCase();
@@ -87,7 +88,7 @@ async function createGroup(body: JsonBody, headers: FirestoreHeaders) {
     }, headers);
   }
 
-  await writeAuditLog(id, 'BUAT_GRUP', `${nama} (${id})`, headers);
+  await writeAuditLog(id, 'BUAT_GRUP', `${nama} (${id})`, headers, { ...auditMetaFromSession(session), targetId: id });
   return {
     status: true,
     message: `Grup "${nama}" berhasil dibuat.`,
@@ -95,7 +96,7 @@ async function createGroup(body: JsonBody, headers: FirestoreHeaders) {
   };
 }
 
-async function setAdminCredential(body: JsonBody, headers: FirestoreHeaders) {
+async function setAdminCredential(body: JsonBody, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const groupId = String(body?.groupId || '').trim();
   const adminEmail = String(body?.adminEmail || '').trim().toLowerCase();
   const adminPassword = rawPasswordString(body?.adminPassword);
@@ -147,11 +148,11 @@ async function setAdminCredential(body: JsonBody, headers: FirestoreHeaders) {
     }
   ], headers);
 
-  await writeAuditLog(groupId, 'UBAH_KREDENSIAL_ADMIN', adminEmail || '(tanpa email)', headers);
+  await writeAuditLog(groupId, 'UBAH_KREDENSIAL_ADMIN', adminEmail || '(tanpa email)', headers, { ...auditMetaFromSession(session), targetId: groupId });
   return { status: true, message: 'Kredensial Admin Grup berhasil diperbarui!' };
 }
 
-async function setGroupPin(body: JsonBody, headers: FirestoreHeaders) {
+async function setGroupPin(body: JsonBody, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const groupId = String(body?.groupId || '').trim();
   const pin = strictPin(body?.pin);
   if (!isValidGroupId(groupId)) return { status: false, message: 'ID grup tidak valid.' };
@@ -190,11 +191,11 @@ async function setGroupPin(body: JsonBody, headers: FirestoreHeaders) {
     }
   ], headers);
 
-  await writeAuditLog(groupId, 'UBAH_PIN', 'PIN grup diperbarui', headers);
+  await writeAuditLog(groupId, 'UBAH_PIN', 'PIN grup diperbarui', headers, { ...auditMetaFromSession(session), targetId: groupId });
   return { status: true, message: 'PIN grup diperbarui.' };
 }
 
-async function renameGroup(body: JsonBody, headers: FirestoreHeaders) {
+async function renameGroup(body: JsonBody, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const groupId = String(body?.groupId || '').trim();
   const nama = cleanName(body?.nama);
   if (!isValidGroupId(groupId)) return { status: false, message: 'ID grup tidak valid.' };
@@ -204,11 +205,11 @@ async function renameGroup(body: JsonBody, headers: FirestoreHeaders) {
   if (nama.length < 3) return { status: false, message: 'Nama grup minimal 3 huruf.' };
 
   await fsPatch(groupDoc(groupId), { nama }, headers, ['nama']);
-  await writeAuditLog(groupId, 'UBAH_NAMA', nama, headers);
+  await writeAuditLog(groupId, 'UBAH_NAMA', nama, headers, { ...auditMetaFromSession(session), targetId: groupId });
   return { status: true, message: `Nama grup diubah menjadi "${nama}".` };
 }
 
-async function removeGroup(body: JsonBody, headers: FirestoreHeaders) {
+async function removeGroup(body: JsonBody, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const groupId = String(body?.groupId || '').trim();
   if (!isValidGroupId(groupId) || RESERVED_GROUP_IDS.has(groupId)) {
     return { status: false, message: 'Grup ini tidak boleh dihapus.' };
@@ -220,7 +221,7 @@ async function removeGroup(body: JsonBody, headers: FirestoreHeaders) {
 
   try {
     const deleted = await deleteGroupTree(groupId, headers);
-    await writeAuditLog('utama', 'HAPUS_GRUP', `${nama} (${groupId}) — ${deleted} dokumen`, headers);
+    await writeAuditLog('utama', 'HAPUS_GRUP', `${nama} (${groupId}) — ${deleted} dokumen`, headers, { ...auditMetaFromSession(session), targetId: groupId });
     return { status: true, message: `Grup dihapus beserta ${deleted} dokumen isinya.` };
   } catch (err) {
     console.error('[finkas] Delete group tree failed:', groupId, (err instanceof Error ? err.message : String(err)));
@@ -228,7 +229,7 @@ async function removeGroup(body: JsonBody, headers: FirestoreHeaders) {
   }
 }
 
-const ACTIONS: Record<string, (body: JsonBody, headers: FirestoreHeaders) => Promise<{status: boolean, message: string, data?: unknown}>> = {
+const ACTIONS: Record<string, (body: JsonBody, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) => Promise<{status: boolean, message: string, data?: unknown}>> = {
   create: createGroup,
   'set-admin-credential': setAdminCredential,
   'set-pin': setGroupPin,
@@ -272,7 +273,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       return sendJson(res, 400, { status: false, message: 'Aksi tidak dikenal.' });
     }
 
-    const result = await ACTIONS[action](body, headers);
+    const result = await ACTIONS[action](body, headers, session);
     return sendJson(res, result.status ? 200 : 400, result);
   } catch (error) {
     console.error('[finkas] create-group error:', (error instanceof Error ? error.message : String(error)));

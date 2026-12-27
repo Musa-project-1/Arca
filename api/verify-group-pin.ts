@@ -114,7 +114,6 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     await Promise.all([clearRateLimit(ipKey), clearRateLimit(groupKey)]);
-    await writeAuditLog(groupId, 'PIN_BENAR', `Masuk grup dari ${ip}`, headers);
 
     return sendJson(res, 200, {
       status: true,

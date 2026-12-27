@@ -12,6 +12,8 @@ const {
   updateMemberStatus,
   addCategory,
   noteClientAudit,
+  deleteAuditLogEntry,
+  clearAuditLog,
   findDuplicateIuran,
   isIuranPayment,
   validateSnapshot,
@@ -651,6 +653,8 @@ test('the write dispatch table exposes exactly the expected actions', () => {
     'setMonthlyFee',
     'setPaymentAccount',
     'catatAktivitas',
+    'hapusAuditLog',
+    'bersihkanAuditLog',
     'restoreSnapshot'
   ];
 
@@ -940,6 +944,311 @@ test('L-01b: editTransaction proof move uses updateTime precondition', async () 
     const proofDelete = capturedWrites.find((w) => w.delete && w.delete.includes(`/transaction_proofs/${janId}`));
     assert.ok(proofDelete, 'old proof delete write must be included');
     assert.deepEqual(proofDelete.currentDocument, { updateTime: proofUpdateTime });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('rich audit logs capture Before->After diffs, snapshot details, bulk totals, Actor, TargetId, and mask WA', async () => {
+  const originalFetch = globalThis.fetch;
+  const auditLogs = [];
+  const saSession = { role: 'superadmin', email: 'boss@finkas.test' };
+  const adminSession = { role: 'group_admin', email: 'bendahara@grup.test' };
+
+  try {
+    globalThis.fetch = async (url, options) => {
+      const urlStr = String(url);
+      if (options?.method === 'PATCH' && urlStr.includes('/audit_log/')) {
+        auditLogs.push(JSON.parse(options.body).fields);
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/kategori/KAT-1')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: { ID_Kategori: { stringValue: 'KAT-1' }, Nama_Kategori: { stringValue: 'Operasional' }, Tipe: { stringValue: 'Keluar' } }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/transaksi/TRX-EDIT')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: {
+              ID_Transaksi: { stringValue: 'TRX-EDIT' },
+              Tipe_Arus: { stringValue: 'Keluar' },
+              ID_Kategori: { stringValue: 'KAT-1' },
+              ID_Anggota: { stringValue: '-' },
+              Bulan_Iuran: { stringValue: '-' },
+              Tahun_Iuran: { stringValue: '-' },
+              Nominal: { integerValue: '10000' },
+              Keterangan: { stringValue: 'Lama' },
+              groupId: { stringValue: GID }
+            }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/transaksi/TRX-B1')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: { ID_Transaksi: { stringValue: 'TRX-B1' }, Nominal: { integerValue: '15000' }, groupId: { stringValue: GID } }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/transaksi/TRX-B2')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: { ID_Transaksi: { stringValue: 'TRX-B2' }, Nominal: { integerValue: '25000' }, groupId: { stringValue: GID } }
+          })
+        };
+      }
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/anggota/ANG-WA')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            fields: {
+              ID_Anggota: { stringValue: 'ANG-WA' },
+              Nama_Anggota: { stringValue: 'Siti' },
+              Status_Aktif: { stringValue: 'Aktif' },
+              Nomor_WA: { stringValue: '0811111111' }
+            }
+          })
+        };
+      }
+      if (options?.method === 'POST' && urlStr.includes(':commit')) {
+        const body = JSON.parse(options.body);
+        return { ok: true, status: 200, json: async () => ({ writeResults: (body.writes || []).map(() => ({})) }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    // 1. EDIT_TRANSAKSI Before -> After diff + Actor + TargetId
+    const editRes = await editTransaction(
+      GID,
+      {
+        idTransaksi: 'TRX-EDIT',
+        dataForm: {
+          tipeArus: 'Keluar',
+          idKategori: 'KAT-1',
+          idAnggota: '-',
+          nominal: 25000,
+          keterangan: 'Baru'
+        }
+      },
+      { Authorization: 'Bearer test' },
+      saSession
+    );
+    assert.equal(editRes.status, true);
+    const editAudit = auditLogs.find((l) => l.Aksi.stringValue === 'EDIT_TRANSAKSI');
+    assert.ok(editAudit);
+    assert.match(editAudit.Detail.stringValue, /Nominal: Rp10\.000 → Rp25\.000/);
+    assert.match(editAudit.Detail.stringValue, /Ket: "Lama" → "Baru"/);
+    assert.equal(editAudit.Actor.stringValue, 'boss@finkas.test');
+    assert.equal(editAudit.ActorRole.stringValue, 'superadmin');
+    assert.equal(editAudit.TargetId.stringValue, 'TRX-EDIT');
+
+    // 2. HAPUS_TRANSAKSI snapshot detail
+    const delRes = await deleteDocument(
+      GID,
+      { targetCollection: 'transaksi', id: 'TRX-EDIT' },
+      { Authorization: 'Bearer test' },
+      adminSession
+    );
+    assert.equal(delRes.status, true);
+    const delAudit = auditLogs.find((l) => l.Aksi.stringValue === 'HAPUS_TRANSAKSI');
+    assert.ok(delAudit);
+    assert.match(delAudit.Detail.stringValue, /Keluar Rp10\.000 · Lama \(ID: TRX-EDIT\)/);
+    assert.equal(delAudit.Actor.stringValue, 'bendahara@grup.test');
+    assert.equal(delAudit.TargetId.stringValue, 'TRX-EDIT');
+
+    // 3. HAPUS_TRANSAKSI_MASSAL total nominal
+    const bulkDelRes = await deleteBulkTransactions(
+      GID,
+      { ids: ['TRX-B1', 'TRX-B2'] },
+      { Authorization: 'Bearer test' },
+      adminSession
+    );
+    assert.equal(bulkDelRes.status, true);
+    const bulkAudit = auditLogs.find((l) => l.Aksi.stringValue === 'HAPUS_TRANSAKSI_MASSAL');
+    assert.ok(bulkAudit);
+    assert.match(bulkAudit.Detail.stringValue, /2 transaksi \(total Rp40\.000\)/);
+
+    // 4. STATUS_ANGGOTA diff without leaking WA digits
+    const memberRes = await updateMemberStatus(
+      GID,
+      { idAnggota: 'ANG-WA', statusAktif: 'Nonaktif', nama: 'Siti Rahma', noWa: '089988776655' },
+      { Authorization: 'Bearer test' },
+      adminSession
+    );
+    assert.equal(memberRes.status, true);
+    const memberAudit = auditLogs.find((l) => l.Aksi.stringValue === 'STATUS_ANGGOTA');
+    assert.ok(memberAudit);
+    assert.match(memberAudit.Detail.stringValue, /Status: Aktif → Nonaktif/);
+    assert.match(memberAudit.Detail.stringValue, /Nama: Siti → Siti Rahma/);
+    assert.match(memberAudit.Detail.stringValue, /WA diperbarui/);
+    assert.ok(!memberAudit.Detail.stringValue.includes('089988776655'));
+    assert.ok(!memberAudit.Detail.stringValue.includes('0811111111'));
+    assert.equal(memberAudit.TargetId.stringValue, 'ANG-WA');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+/* ── Audit log deletion & cleanup ────────────────────────────────── */
+
+test('deleteAuditLogEntry validates id, blocks foreign group, handles missing, and deletes valid entry', async () => {
+  const badIds = ['', '../foo', 'foo/bar', 'id with spaces', 'id!@#'];
+  for (const badId of badIds) {
+    await expectRejected(
+      deleteAuditLogEntry(GID, { idLog: badId }, NO_HEADERS),
+      `deleteAuditLogEntry bad id: ${badId || '(empty)'}`
+    );
+  }
+  await expectRejected(deleteAuditLogEntry(GID, {}, NO_HEADERS), 'missing idLog');
+
+  const originalFetch = globalThis.fetch;
+  const deletedUrls = [];
+  const store = new Map([
+    ['LOG-OK', { groupId: GID }],
+    ['LOG-FOREIGN', { groupId: 'GRP-OTHER' }]
+  ]);
+
+  try {
+    globalThis.fetch = async (url, options) => {
+      const urlStr = String(url);
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/audit_log/')) {
+        const id = decodeURIComponent(urlStr.split('/audit_log/')[1].split('?')[0]);
+        if (!store.has(id)) return { ok: false, status: 404, text: async () => 'NOT_FOUND' };
+        const doc = store.get(id);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            name: `projects/p/databases/(default)/documents/groups/${GID}/audit_log/${id}`,
+            fields: {
+              ID_Log: { stringValue: id },
+              groupId: { stringValue: doc.groupId }
+            }
+          })
+        };
+      }
+      if (options?.method === 'DELETE') {
+        deletedUrls.push(urlStr);
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    await expectRejected(
+      deleteAuditLogEntry(GID, { idLog: 'LOG-MISSING' }, { Authorization: 'Bearer test' }),
+      'missing audit log'
+    );
+    await expectRejected(
+      deleteAuditLogEntry(GID, { idLog: 'LOG-FOREIGN' }, { Authorization: 'Bearer test' }),
+      'foreign group audit log'
+    );
+    assert.equal(deletedUrls.length, 0);
+
+    const okRes = await deleteAuditLogEntry(GID, { idLog: 'LOG-OK' }, { Authorization: 'Bearer test' });
+    assert.equal(okRes.status, true);
+    assert.equal(okRes.data.deletedId, 'LOG-OK');
+    assert.equal(deletedUrls.length, 1);
+    assert.ok(deletedUrls[0].endsWith(`/groups/${GID}/audit_log/LOG-OK`));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('clearAuditLog validates mode, handles empty/older_than_30d/all, and writes BERSIHKAN_AUDIT tombstone', async () => {
+  await expectRejected(clearAuditLog(GID, {}, NO_HEADERS), 'missing mode');
+  await expectRejected(clearAuditLog(GID, { mode: 'invalid' }, NO_HEADERS), 'invalid mode');
+
+  const originalFetch = globalThis.fetch;
+  const oldIso = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString();
+  const recentIso = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+  const saSession = { role: 'superadmin', email: 'boss@finkas.test' };
+
+  let currentDocs = [];
+  let committedDeletes = [];
+  let tombstones = [];
+
+  try {
+    globalThis.fetch = async (url, options) => {
+      const urlStr = String(url);
+      if ((!options?.method || options.method === 'GET') && urlStr.includes('/audit_log')) {
+        return { ok: true, status: 200, json: async () => ({ documents: currentDocs }) };
+      }
+      if (options?.method === 'POST' && urlStr.includes(':commit')) {
+        const body = JSON.parse(options.body);
+        const writes = body.writes || [];
+        committedDeletes.push(...writes.map((w) => w.delete));
+        return { ok: true, status: 200, json: async () => ({ writeResults: writes.map(() => ({})) }) };
+      }
+      if (options?.method === 'PATCH' && urlStr.includes('/audit_log/')) {
+        tombstones.push(JSON.parse(options.body).fields);
+        return { ok: true, status: 200, json: async () => ({}) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+
+    // Empty rejection
+    currentDocs = [];
+    await expectRejected(
+      clearAuditLog(GID, { mode: 'all' }, { Authorization: 'Bearer test' }, saSession),
+      'empty all cleanup'
+    );
+    await expectRejected(
+      clearAuditLog(GID, { mode: 'older_than_30d' }, { Authorization: 'Bearer test' }, saSession),
+      'empty older_than_30d cleanup'
+    );
+    assert.equal(committedDeletes.length, 0);
+    assert.equal(tombstones.length, 0);
+
+    // Seed old, recent, and foreign-group docs
+    currentDocs = [
+      {
+        name: `projects/p/databases/(default)/documents/groups/${GID}/audit_log/OLD-1`,
+        fields: { ID_Log: { stringValue: 'OLD-1' }, groupId: { stringValue: GID }, Timestamp: { stringValue: oldIso } }
+      },
+      {
+        name: `projects/p/databases/(default)/documents/groups/${GID}/audit_log/NEW-1`,
+        fields: { ID_Log: { stringValue: 'NEW-1' }, groupId: { stringValue: GID }, Timestamp: { stringValue: recentIso } }
+      },
+      {
+        name: `projects/p/databases/(default)/documents/groups/${GID}/audit_log/FOREIGN-1`,
+        fields: { ID_Log: { stringValue: 'FOREIGN-1' }, groupId: { stringValue: 'GRP-OTHER' }, Timestamp: { stringValue: oldIso } }
+      }
+    ];
+
+    const res30d = await clearAuditLog(GID, { mode: 'older_than_30d' }, { Authorization: 'Bearer test' }, saSession);
+    assert.equal(res30d.status, true);
+    assert.equal(res30d.data.deleted, 1);
+    assert.equal(res30d.data.mode, 'older_than_30d');
+    assert.deepEqual(committedDeletes, [`projects/p/databases/(default)/documents/groups/${GID}/audit_log/OLD-1`]);
+    assert.equal(tombstones.length, 1);
+    assert.equal(tombstones[0].Aksi.stringValue, 'BERSIHKAN_AUDIT');
+    assert.match(tombstones[0].Detail.stringValue, /1 entri log audit dibersihkan \(lebih dari 30 hari\)/);
+    assert.equal(tombstones[0].Actor.stringValue, 'boss@finkas.test');
+
+    // Clear all (foreign doc still excluded)
+    committedDeletes = [];
+    tombstones = [];
+    const resAll = await clearAuditLog(GID, { mode: 'all' }, { Authorization: 'Bearer test' }, saSession);
+    assert.equal(resAll.status, true);
+    assert.equal(resAll.data.deleted, 2);
+    assert.equal(resAll.data.mode, 'all');
+    assert.equal(committedDeletes.length, 2);
+    assert.ok(committedDeletes.every((name) => !name.endsWith('/FOREIGN-1')));
+    assert.equal(tombstones.length, 1);
+    assert.equal(tombstones[0].Aksi.stringValue, 'BERSIHKAN_AUDIT');
+    assert.match(tombstones[0].Detail.stringValue, /2 entri log audit dibersihkan \(seluruh riwayat\)/);
   } finally {
     globalThis.fetch = originalFetch;
   }

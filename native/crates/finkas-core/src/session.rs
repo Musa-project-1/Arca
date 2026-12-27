@@ -12,7 +12,7 @@ use tempfile::NamedTempFile;
 use crate::api_proxy::{ApiProxy, ApiResponse};
 use crate::models::{
     is_valid_group_id, normalize_monthly_fee, normalize_payment_account_value, now_iso_utc,
-    AuditEntry, Group, LedgerState, SuperAdminEntry, DEFAULT_MONTHLY_FEE,
+    AuditEntry, AuditLogPage, Group, LedgerState, SuperAdminEntry, DEFAULT_MONTHLY_FEE,
 };
 use crate::offline_queue::OfflineQueue;
 use crate::vault::SecretVault;
@@ -1078,19 +1078,44 @@ impl FinkasClient {
         }
     }
 
-    /// Fetch the Super Admin audit log (`/api/data`, `action: "audit"`).
-    pub async fn fetch_audit_log(&self, group_id: &str) -> ApiResult<Vec<AuditEntry>> {
+    /// Fetch a paginated, role-filtered audit log (`/api/data`, `action: "audit"`).
+    /// Supports Member (PIN), Group Admin, and Super Admin sessions using `credential(gid, false)`.
+    pub async fn fetch_audit_log_page(
+        &self,
+        group_id: &str,
+        limit: usize,
+        before: Option<&str>,
+    ) -> ApiResult<AuditLogPage> {
+        let mut payload = json!({ "limit": limit.clamp(1, 200) });
+        if let Some(cursor) = before.map(str::trim).filter(|s| !s.is_empty()) {
+            payload["before"] = json!(cursor);
+        }
         match self
-            .data_request_raw("audit", group_id, json!({}), false, true)
+            .data_request_raw("audit", group_id, payload, false, true)
             .await
         {
             ApiResponse::TransportError => ApiResult::transport_error(),
             ApiResponse::Http(body) => {
                 let ok = json_bool_status(&body);
-                let entries = if ok {
-                    serde_json::from_value(body["data"]["log"].clone()).unwrap_or_default()
+                let page = if ok {
+                    let data = &body["data"];
+                    let entries: Vec<AuditEntry> =
+                        serde_json::from_value(data["log"].clone()).unwrap_or_default();
+                    let level = data["level"].as_str().unwrap_or("").trim().to_owned();
+                    let has_more = data["hasMore"].as_bool().unwrap_or(false);
+                    let next_before = data["nextBefore"]
+                        .as_str()
+                        .unwrap_or("")
+                        .trim()
+                        .to_owned();
+                    AuditLogPage {
+                        entries,
+                        level,
+                        has_more,
+                        next_before,
+                    }
                 } else {
-                    Vec::new()
+                    AuditLogPage::default()
                 };
                 ApiResult {
                     status: ok,
@@ -1098,7 +1123,77 @@ impl FinkasClient {
                     message: json_message(&body, if ok { "OK" } else { "Gagal memuat log audit." }),
                     unauthorized: body["unauthorized"].as_bool().unwrap_or(false),
                     updated_at: None,
-                    data: ok.then_some(entries),
+                    data: ok.then_some(page),
+                }
+            }
+        }
+    }
+
+    /// Fetch the audit log (`/api/data`, `action: "audit"`).
+    pub async fn fetch_audit_log(&self, group_id: &str) -> ApiResult<Vec<AuditEntry>> {
+        let res = self.fetch_audit_log_page(group_id, 50, None).await;
+        ApiResult {
+            status: res.status,
+            http_status: res.http_status,
+            message: res.message,
+            unauthorized: res.unauthorized,
+            updated_at: res.updated_at,
+            data: res.data.map(|p| p.entries),
+        }
+    }
+
+    /// Delete a single audit log entry (Super Admin only, `/api/data`, `action: "hapusAuditLog"`).
+    pub async fn delete_audit_log_entry(&self, group_id: &str, id_log: &str) -> ApiResult<Value> {
+        match self
+            .data_request_raw("hapusAuditLog", group_id, json!({ "idLog": id_log }), true, true)
+            .await
+        {
+            ApiResponse::TransportError => ApiResult::transport_error(),
+            ApiResponse::Http(body) => {
+                let ok = json_bool_status(&body);
+                ApiResult {
+                    status: ok,
+                    http_status: json_http_status(&body),
+                    message: json_message(
+                        &body,
+                        if ok {
+                            "Entri log audit berhasil dihapus."
+                        } else {
+                            "Gagal menghapus entri log audit."
+                        },
+                    ),
+                    unauthorized: body["unauthorized"].as_bool().unwrap_or(false),
+                    updated_at: json_updated_at(&body),
+                    data: ok.then(|| body["data"].clone()),
+                }
+            }
+        }
+    }
+
+    /// Clear audit log entries (Super Admin only, `/api/data`, `action: "bersihkanAuditLog"`).
+    /// `mode` must be `"older_than_30d"` or `"all"`.
+    pub async fn clear_audit_log(&self, group_id: &str, mode: &str) -> ApiResult<Value> {
+        match self
+            .data_request_raw("bersihkanAuditLog", group_id, json!({ "mode": mode }), true, true)
+            .await
+        {
+            ApiResponse::TransportError => ApiResult::transport_error(),
+            ApiResponse::Http(body) => {
+                let ok = json_bool_status(&body);
+                ApiResult {
+                    status: ok,
+                    http_status: json_http_status(&body),
+                    message: json_message(
+                        &body,
+                        if ok {
+                            "Log audit berhasil dibersihkan."
+                        } else {
+                            "Gagal membersihkan log audit."
+                        },
+                    ),
+                    unauthorized: body["unauthorized"].as_bool().unwrap_or(false),
+                    updated_at: json_updated_at(&body),
+                    data: ok.then(|| body["data"].clone()),
                 }
             }
         }

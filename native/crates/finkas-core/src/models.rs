@@ -389,12 +389,164 @@ impl LedgerState {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AuditEntry {
+    #[serde(rename = "ID_Log")]
+    pub id_log: String,
     #[serde(rename = "Aksi")]
     pub aksi: String,
     #[serde(rename = "Detail")]
     pub detail: String,
     #[serde(rename = "Timestamp")]
     pub timestamp: String,
+    #[serde(rename = "Actor")]
+    pub actor: String,
+    #[serde(rename = "ActorRole")]
+    pub actor_role: String,
+    #[serde(rename = "TargetId")]
+    pub target_id: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AuditLogPage {
+    pub entries: Vec<AuditEntry>,
+    pub level: String, // "member" | "group_admin" | "superadmin" (or "" for old server)
+    pub has_more: bool,
+    pub next_before: String,
+}
+
+/// Shared audit action metadata table matching Finkas Web 100%.
+/// Returns `(human_label, category, tone)`:
+/// - `category`: `1 = Transaksi`, `2 = Data Master / Aturan Kas`, `3 = Keamanan & Akses`, `4 = Grup & Backup`
+/// - `tone`: `0 = neutral`, `1 = accent/income`, `2 = warning`, `3 = danger`
+pub fn audit_action_meta(aksi: &str) -> (String, i32, i32) {
+    let raw = aksi.trim();
+    let known: Option<(&'static str, i32, i32)> = match raw.to_ascii_uppercase().as_str() {
+        // Cat 1: Transaksi
+        "TAMBAH_TRANSAKSI" => Some(("Tambah Transaksi", 1, 1)),
+        "TAMBAH_IURAN_MASSAL" => Some(("Iuran Massal", 1, 1)),
+        "EDIT_TRANSAKSI" => Some(("Edit Transaksi", 1, 2)),
+        "HAPUS_TRANSAKSI" => Some(("Hapus Transaksi", 1, 3)),
+        "HAPUS_TRANSAKSI_MASSAL" => Some(("Hapus Massal", 1, 3)),
+        "UPLOAD_BUKTI" => Some(("Unggah Bukti", 1, 1)),
+        "HAPUS_BUKTI" => Some(("Hapus Bukti", 1, 3)),
+        "OFFLINE_SYNC" => Some(("Sinkron Offline", 1, 0)),
+        "DUPLIKAT_DITOLAK" => Some(("Duplikat Ditolak", 1, 3)),
+
+        // Cat 2: Data Master / Aturan Kas
+        "TAMBAH_ANGGOTA" => Some(("Tambah Anggota", 2, 1)),
+        "STATUS_ANGGOTA" => Some(("Ubah Anggota", 2, 2)),
+        "HAPUS_ANGGOTA" => Some(("Hapus Anggota", 2, 3)),
+        "TAMBAH_KATEGORI" => Some(("Tambah Kategori", 2, 1)),
+        "HAPUS_KATEGORI" => Some(("Hapus Kategori", 2, 3)),
+        "TAMBAH_BULAN_LIBUR" => Some(("Bulan Libur +", 2, 2)),
+        "HAPUS_BULAN_LIBUR" => Some(("Bulan Libur -", 2, 2)),
+        "UBAH_AWAL_KAS" => Some(("Awal Kas", 2, 2)),
+        "UBAH_NOMINAL_KAS" => Some(("Nominal Kas", 2, 2)),
+        "UBAH_REKENING_KAS" => Some(("Rekening Kas", 2, 2)),
+
+        // Cat 3: Keamanan & Akses
+        "LOGIN_ADMIN" => Some(("Login Admin", 3, 1)),
+        "LOGIN_GAGAL" => Some(("Login Gagal", 3, 3)),
+        "LOGIN_SUPERADMIN_GOOGLE" => Some(("Login Google", 3, 1)),
+        "LOGIN_GOOGLE_DITOLAK" => Some(("Google Ditolak", 3, 3)),
+        "LOGOUT_ADMIN" => Some(("Logout", 3, 0)),
+        "PIN_BENAR" => Some(("PIN Benar", 3, 0)),
+        "PIN_SALAH" => Some(("PIN Salah", 3, 3)),
+        "PIN_TIDAK_DISETEL" => Some(("Tanpa PIN", 3, 2)),
+        "UBAH_PIN" => Some(("Ubah PIN", 3, 2)),
+        "UBAH_KREDENSIAL_ADMIN" => Some(("Ubah Admin", 3, 2)),
+        "TAMBAH_SUPERADMIN" => Some(("Super Admin +", 3, 1)),
+        "HAPUS_SUPERADMIN" => Some(("Super Admin -", 3, 3)),
+
+        // Cat 4: Grup & Backup
+        "BACKUP_DATABASE" => Some(("Backup", 4, 0)),
+        "RESTORE_DATABASE" => Some(("Restore", 4, 2)),
+        "BERSIHKAN_AUDIT" => Some(("Bersihkan Audit", 4, 2)),
+        "BUAT_GRUP" => Some(("Buat Grup", 4, 1)),
+        "HAPUS_GRUP" => Some(("Hapus Grup", 4, 3)),
+        "UBAH_NAMA" => Some(("Ubah Nama Grup", 4, 2)),
+        _ => None,
+    };
+
+    if let Some((label, cat, tone)) = known {
+        return (label.to_owned(), cat, tone);
+    }
+
+    let lower = raw.to_ascii_lowercase();
+    let cat = if lower.contains("ubah_nama")
+        || lower.contains("ubahnama")
+        || lower.contains("grup")
+        || lower.contains("group")
+        || lower.contains("backup")
+        || lower.contains("snapshot")
+        || lower.contains("restore")
+    {
+        4
+    } else if lower.contains("transaksi") || lower.contains("bulk") || lower.contains("bukti") {
+        1
+    } else if lower.contains("anggota")
+        || lower.contains("kategori")
+        || lower.contains("kas")
+        || lower.contains("skipped")
+        || lower.contains("libur")
+        || lower.contains("rekening")
+        || lower.contains("payment")
+    {
+        2
+    } else if lower.contains("login")
+        || lower.contains("logout")
+        || lower.contains("pin")
+        || lower.contains("admin")
+        || lower.contains("akses")
+        || lower.contains("super")
+        || lower.contains("auth")
+    {
+        3
+    } else {
+        1
+    };
+
+    let tone = if lower.contains("hapus")
+        || lower.contains("gagal")
+        || lower.contains("salah")
+        || lower.contains("ditolak")
+    {
+        3
+    } else if lower.contains("edit") || lower.contains("ubah") || lower.contains("restore") {
+        2
+    } else if lower.contains("tambah") || lower.contains("buat") || lower.contains("login") {
+        1
+    } else {
+        0
+    };
+
+    let fallback_label = if raw.is_empty() {
+        "Aktivitas".to_owned()
+    } else {
+        raw.replace('_', " ")
+    };
+    (fallback_label, cat, tone)
+}
+
+/// Human-readable audit category label.
+pub fn audit_category_label(cat: i32) -> &'static str {
+    match cat {
+        1 => "Transaksi",
+        2 => "Data Master",
+        3 => "Keamanan",
+        4 => "Grup & Backup",
+        _ => "Umum",
+    }
+}
+
+/// Human-readable audit category label respecting Member vs Admin view.
+pub fn audit_category_label_for_view(cat: i32, is_member_view: bool) -> &'static str {
+    match cat {
+        1 => "Transaksi",
+        2 => if is_member_view { "Aturan Kas" } else { "Data Master" },
+        3 => "Keamanan",
+        4 => "Grup & Backup",
+        _ => "Umum",
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

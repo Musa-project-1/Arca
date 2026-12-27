@@ -7,6 +7,7 @@
  * (`api/data.ts`) and the test suite keep importing from one place.
  */
 import type { FirestoreHeaders } from '../src/types/finkas.d.ts';
+import type { VerifiedSessionClaims } from './_session.ts';
 import {
   addTransaction,
   addBulkTransactions,
@@ -22,7 +23,9 @@ import {
   addMember,
   updateMemberStatus,
   addCategory,
-  noteClientAudit
+  noteClientAudit,
+  deleteAuditLogEntry,
+  clearAuditLog
 } from './_write-entities.ts';
 import { validateSnapshot, restoreSnapshot } from './_write-snapshot.ts';
 import { TRANSACTIONS_COLLECTION, MEMBERS_COLLECTION, CATEGORIES_COLLECTION } from './_store.ts';
@@ -48,34 +51,43 @@ export {
   addMember,
   updateMemberStatus,
   addCategory,
-  noteClientAudit
+  noteClientAudit,
+  deleteAuditLogEntry,
+  clearAuditLog
 } from './_write-entities.ts';
 export { validateSnapshot, restoreSnapshot } from './_write-snapshot.ts';
 
 /* ── Dispatch table ──────────────────────────────────────────────── */
 
-export type GroupWriteHandler = (gid: string, payload: Record<string, any>, headers: FirestoreHeaders) => Promise<{status: boolean, message: string, data?: unknown, updatedAt?: string}>;
+export type GroupWriteHandler = (
+  gid: string,
+  payload: Record<string, any>,
+  headers: FirestoreHeaders,
+  session?: VerifiedSessionClaims | null
+) => Promise<{status: boolean, message: string, data?: unknown, updatedAt?: string}>;
 
 /** Action name → handler. Used by the data gateway's router. */
 export const WRITE_HANDLERS: Record<string, GroupWriteHandler> = {
   tambahTransaksi: addTransaction,
   tambahTransaksiMassal: addBulkTransactions,
   editTransaksi: editTransaction,
-  hapusTransaksi: (gid, payload, headers) =>
-    deleteDocument(gid, { ...payload, targetCollection: TRANSACTIONS_COLLECTION }, headers),
+  hapusTransaksi: (gid, payload, headers, session) =>
+    deleteDocument(gid, { ...payload, targetCollection: TRANSACTIONS_COLLECTION }, headers, session),
   hapusTransaksiMassal: deleteBulkTransactions,
-  hapusAnggota: (gid, payload, headers) =>
-    deleteDocument(gid, { ...payload, targetCollection: MEMBERS_COLLECTION }, headers),
-  hapusKategori: (gid, payload, headers) =>
-    deleteDocument(gid, { ...payload, targetCollection: CATEGORIES_COLLECTION }, headers),
+  hapusAnggota: (gid, payload, headers, session) =>
+    deleteDocument(gid, { ...payload, targetCollection: MEMBERS_COLLECTION }, headers, session),
+  hapusKategori: (gid, payload, headers, session) =>
+    deleteDocument(gid, { ...payload, targetCollection: CATEGORIES_COLLECTION }, headers, session),
   tambahAnggota: addMember,
   updateStatusAnggota: updateMemberStatus,
   tambahKategori: addCategory,
-  addSkippedMonth: (gid, payload, headers) => changeSkippedMonth(gid, payload, headers, true),
-  removeSkippedMonth: (gid, payload, headers) => changeSkippedMonth(gid, payload, headers, false),
+  addSkippedMonth: (gid, payload, headers, session) => changeSkippedMonth(gid, payload, headers, true, session),
+  removeSkippedMonth: (gid, payload, headers, session) => changeSkippedMonth(gid, payload, headers, false, session),
   setKasStart,
   setMonthlyFee,
   setPaymentAccount,
   catatAktivitas: noteClientAudit,
+  hapusAuditLog: deleteAuditLogEntry,
+  bersihkanAuditLog: clearAuditLog,
   restoreSnapshot
 };

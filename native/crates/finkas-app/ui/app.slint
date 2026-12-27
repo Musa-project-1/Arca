@@ -374,8 +374,15 @@ export component AppWindow inherits Window {
     in-out property <int> queue-unscoped-count: 0;
     in-out property <[OfflineQueueItem]> queue-items: [];
 
-    // ── Audit Log View (Phase 3B) ───────────────────────────────────────────
+    // ── Audit Log View (Phase 3B / 3-Level Jejak Transparansi Kas) ─────────
     in-out property <bool> audit-loading: false;
+    in-out property <bool> audit-loading-more: false;
+    in-out property <bool> audit-mutating: false;
+    in-out property <bool> audit-has-more: false;
+    in-out property <int> audit-access-level: 0; // 0=member, 1=group_admin, 2=superadmin
+    in-out property <int> audit-total-count: 0;
+    in-out property <int> audit-sensitive-count: 0;
+    in-out property <int> export-audit-csv-done-nonce: 0;
     in-out property <int> audit-category-filter: 0;
     in-out property <string> audit-search-query: "";
     in-out property <[AuditLogItem]> audit-rows: [];
@@ -921,10 +928,15 @@ export component AppWindow inherits Window {
     callback queue-retry-item(int);
     callback queue-dismiss-item(int);
 
-    // Audit Log (Phase 3B)
+    // Audit Log (Phase 3B / 3-Level Jejak Transparansi Kas)
     callback audit-refresh-requested();
+    callback audit-load-more-requested();
+    callback audit-export-csv-requested();
+    callback audit-open-trx(string);
     callback audit-category-changed(int);
     callback audit-search-changed(string);
+    callback audit-delete-row-requested(string, string);
+    callback audit-clear-requested(string);
 
     // Settings (Phase 3B)
     callback set-theme-mode(int);
@@ -1295,7 +1307,7 @@ export component AppWindow inherits Window {
                     for nav2 in [
                         { id: 4, label: "Master Data", icon: "users", badge: 0 },
                         { id: 5, label: "Antrean Offline", icon: "cloud", badge: root.pending-queue-count + root.rejected-queue-count },
-                        { id: 6, label: "Audit Log", icon: "shield", badge: 0 },
+                        { id: 6, label: root.is-super-admin ? "Log Audit" : "Aktivitas Kas", icon: "shield", badge: 0 },
                         { id: 7, label: "Pengaturan", icon: "settings", badge: 0 },
                     ] : Rectangle {
                         height: 32px;
@@ -2833,20 +2845,33 @@ export component AppWindow inherits Window {
                             dismiss-item(id) => { root.queue-dismiss-item(id); }
                         }
 
-                        // ── LIVE VIEW 6: Audit Log Super Admin ──────────────
+                        // ── LIVE VIEW 6: Jejak Transparansi Kas (3-Level) ───
                         if root.active-nav == 6 : AuditLogView {
                             is-desktop: root.is-desktop;
                             cascade-entered: root.cascade-entered;
                             is-super-admin: root.is-super-admin;
+                            has-group-access: root.active-group-id != "";
+                            audit-access-level: root.audit-access-level;
                             is-loading: root.audit-loading;
+                            is-loading-more: root.audit-loading-more;
+                            is-mutating: root.audit-mutating;
+                            has-more: root.audit-has-more;
+                            total-count: root.audit-total-count;
+                            sensitive-count: root.audit-sensitive-count;
+                            export-csv-done-nonce: root.export-audit-csv-done-nonce;
                             active-group-name: root.active-group-name;
                             category-filter <=> root.audit-category-filter;
                             search-query <=> root.audit-search-query;
                             rows: root.audit-rows;
 
                             refresh-audit() => { root.audit-refresh-requested(); }
+                            load-more-audit() => { root.audit-load-more-requested(); }
+                            export-csv() => { root.audit-export-csv-requested(); }
+                            open-trx(tid) => { root.audit-open-trx(tid); }
                             category-changed(c) => { root.audit-category-changed(c); }
                             search-changed(q) => { root.audit-search-changed(q); }
+                            delete-audit-row(id-log, label) => { root.audit-delete-row-requested(id-log, label); }
+                            clear-audit-log(mode) => { root.audit-clear-requested(mode); }
                         }
 
                         // ── LIVE VIEW 7: Pengaturan & Tentang ───────────────

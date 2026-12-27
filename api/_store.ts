@@ -109,22 +109,57 @@ export const iuranId = (gid: string, input: {idAnggota: string, bulanIuran: stri
 /** Current timestamp in the format the client already stores. */
 export const nowIso = () => new Date().toISOString();
 
+export type AuditActorRole = 'superadmin' | 'group_admin' | 'member' | 'system';
+export type AuditMeta = {
+  actor?: string;
+  actorRole?: AuditActorRole;
+  targetId?: string;
+};
+
+/** Derive normalized audit actor metadata from a verified session claim set. */
+export function auditMetaFromSession(session?: { role?: string; email?: string } | null): AuditMeta {
+  const role = session?.role;
+  if (role === 'superadmin') {
+    return { actor: session?.email || 'Super Admin', actorRole: 'superadmin' };
+  }
+  if (role === 'group_admin') {
+    return { actor: session?.email || 'Admin Grup', actorRole: 'group_admin' };
+  }
+  if (role === 'member') {
+    return { actor: 'Anggota', actorRole: 'member' };
+  }
+  return { actor: 'Sistem', actorRole: 'system' };
+}
+
 /** Append an audit entry. Best effort — a failure here must never fail the
  * caller's operation, but it is always logged. */
-export async function writeAuditLog(gid: string, aksi: string, detail: string, headers: FirestoreHeaders) {
+export async function writeAuditLog(
+  gid: string,
+  aksi: string,
+  detail: string,
+  headers: FirestoreHeaders,
+  meta?: AuditMeta
+) {
   if (!isValidGroupId(gid)) {
     console.error('[finkas] Audit log skipped for invalid groupId:', gid, aksi);
     return;
   }
   try {
     const id = newId('LOG');
-    await fsPatch(col(gid, AUDIT_COLLECTION) + `/${id}`, {
+    const doc: Record<string, string> = {
       ID_Log: id,
       groupId: gid,
       Timestamp: nowIso(),
       Aksi: aksi,
       Detail: String(detail || '').slice(0, 500)
-    }, headers);
+    };
+    const actor = typeof meta?.actor === 'string' ? meta.actor.trim().slice(0, 120) : '';
+    if (actor) doc.Actor = actor;
+    const actorRole = typeof meta?.actorRole === 'string' ? meta.actorRole.trim() : '';
+    if (actorRole) doc.ActorRole = actorRole;
+    const targetId = typeof meta?.targetId === 'string' ? meta.targetId.trim().slice(0, 80) : '';
+    if (targetId) doc.TargetId = targetId;
+    await fsPatch(col(gid, AUDIT_COLLECTION) + `/${id}`, doc, headers);
   } catch (err) {
     console.error('[finkas] Audit log write failed:', gid, aksi, (err instanceof Error ? err.message : String(err)));
   }

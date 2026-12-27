@@ -10,6 +10,7 @@
  */
 import type { Anggota, FirestoreDoc, FirestoreHeaders, Kategori, SnapshotData, SnapshotEnvelope, Transaksi } from '../src/types/finkas.d.ts';
 import type { FirestoreWrite } from './_sa.ts';
+import type { VerifiedSessionClaims } from './_session.ts';
 import { Buffer } from 'node:buffer';
 import { parseMonthlyFeeInput, resolveMonthlyFee } from '../src/svelte/core/config.ts';
 import { normalizePaymentAccount, validatePaymentAccount } from '../src/svelte/core/payment-account.ts';
@@ -27,6 +28,7 @@ import {
   MAX_BATCH_COMMIT_BYTES,
   MEMBERS_COLLECTION,
   TRANSACTIONS_COLLECTION,
+  auditMetaFromSession,
   col,
   commitWritesInBatches,
   groupDoc,
@@ -447,7 +449,12 @@ export function validateSnapshot(raw: Record<string, unknown> & {data?: Record<s
 /* ── Export Snapshot ─────────────────────────────────────────────── */
 
 /** Export an atomic point-in-time snapshot of a group's full ledger and proofs. */
-export async function exportSnapshot(gid: string, payloadOrHeaders: Record<string, any>, maybeHeaders?: FirestoreHeaders): Promise<{status: boolean, message: string, data?: object|null, payloadTooLarge?: boolean}> {
+export async function exportSnapshot(
+  gid: string,
+  payloadOrHeaders: Record<string, any>,
+  maybeHeaders?: FirestoreHeaders,
+  session?: VerifiedSessionClaims | null
+): Promise<{status: boolean, message: string, data?: object|null, payloadTooLarge?: boolean}> {
   const headers: FirestoreHeaders = maybeHeaders ?? payloadOrHeaders;
   const payload = maybeHeaders ? payloadOrHeaders : {};
   const includeAttachments = payload?.includeAttachments !== false && !payload?.metadataOnly;
@@ -565,6 +572,16 @@ export async function exportSnapshot(gid: string, payloadOrHeaders: Record<strin
       };
     }
 
+    if (!payload?.skipAudit) {
+      await writeAuditLog(
+        gid,
+        'BACKUP_DATABASE',
+        `Snapshot diekspor (${anggota.length} anggota, ${transaksi.length} transaksi, ${attachments.length} bukti)`,
+        headers,
+        auditMetaFromSession(session)
+      );
+    }
+
     return ok('Snapshot database berhasil diekspor.', { snapshot });
   } finally {
     if (transaction) {
@@ -576,7 +593,12 @@ export async function exportSnapshot(gid: string, payloadOrHeaders: Record<strin
 /* ── Restore Snapshot ────────────────────────────────────────────── */
 
 /** Restore a full database snapshot into a group. */
-export async function restoreSnapshot(gid: string, payload: Record<string, any> & { data?: Record<string, any>, sourceGroupId?: string, confirmCrossGroup?: boolean, allowCrossGroup?: boolean }, headers: FirestoreHeaders) {
+export async function restoreSnapshot(
+  gid: string,
+  payload: Record<string, any> & { data?: Record<string, any>, sourceGroupId?: string, confirmCrossGroup?: boolean, allowCrossGroup?: boolean },
+  headers: FirestoreHeaders,
+  session?: VerifiedSessionClaims | null
+) {
   const rawData = payload?.data || payload;
   const explicitSourceGid = cleanText(payload?.sourceGroupId || payload?.group?.id || rawData?.group?.id || rawData?.groupId, 40);
   const embeddedGids = [rawData?.anggota, rawData?.kategori, rawData?.transaksi]
@@ -773,7 +795,8 @@ export async function restoreSnapshot(gid: string, payload: Record<string, any> 
     gid,
     'RESTORE_DATABASE',
     `Snapshot dipulihkan: ${anggota.length} anggota, ${transaksi.length} transaksi, ${attachments.length} bukti, ${operations.length} operasi`,
-    headers
+    headers,
+    auditMetaFromSession(session)
   );
 
   return ok('Database berhasil dipulihkan dari snapshot.', {

@@ -10,7 +10,7 @@ import type { ApiRequest, ApiResponse } from '../src/types/finkas.d.ts';
 import type { GroupWriteHandler } from './_group-write.ts';
 import { requireFirestoreHeaders, fsGet } from './_sa.ts';
 import { isValidGroupId, listGroups, touchGroupUpdated, groupDoc, readSuperadminEmails } from './_store.ts';
-import { readGroupData, readAuditLog } from './_group-read.ts';
+import { readGroupData, readAuditLogPage, type AuditViewLevel } from './_group-read.ts';
 import { WRITE_HANDLERS } from './_group-write.ts';
 import { exportSnapshot, isGroupRestoreInProgress } from './_write-snapshot.ts';
 import { readAttachment, exportAttachments, ATTACHMENT_WRITE_HANDLERS } from './_attachments.ts';
@@ -18,8 +18,8 @@ import { canReadGroup, canWriteGroup, readSession, checkReadRateLimit, clientIp,
 
 const PUBLIC_ACTIONS = new Set(['groups']);
 const READ_ACTIONS = new Set(['read', 'audit', 'checkUpdate', 'readAttachment', 'exportAttachments', 'exportSnapshot']);
-const SUPERADMIN_READ_ACTIONS = new Set(['audit']);
 const ADMIN_READ_ACTIONS = new Set(['exportAttachments', 'exportSnapshot']);
+const SUPERADMIN_WRITE_ACTIONS = new Set(['hapusAuditLog', 'bersihkanAuditLog']);
 
 const unauthorized = (res: ApiResponse, message: string) => sendJson(res, 401, { status: false, message });
 const badRequest = (res: ApiResponse, message: string) => sendJson(res, 400, { status: false, message });
@@ -73,13 +73,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       if (!canReadGroup(session, groupId, null, superadminEmails)) {
         return sendJson(res, 403, { status: false, message: 'Tidak memiliki akses ke grup ini.' });
       }
-      // Audit log is exclusively Super Admin — reject members, group admins, and revoked superadmins cheaply.
-      if (SUPERADMIN_READ_ACTIONS.has(action) &&
-          (session.role !== ROLES.SUPERADMIN || !canWriteGroup(session, groupId, null, superadminEmails))) {
-        return sendJson(res, 403, {
-          status: false,
-          message: 'Hanya Super Admin yang dapat membaca riwayat audit.'
-        });
+      // 3-level audit log access: reject revoked superadmins and unauthorized admins cheaply.
+      if (action === 'audit') {
+        if (session.role === ROLES.SUPERADMIN && !canWriteGroup(session, groupId, null, superadminEmails)) {
+          return sendJson(res, 403, { status: false, message: 'Tidak memiliki akses ke grup ini.' });
+        }
+        if (session.role === ROLES.GROUP_ADMIN && !canWriteGroup(session, groupId, null, superadminEmails)) {
+          return sendJson(res, 403, { status: false, message: 'Tidak memiliki akses ke grup ini.' });
+        }
+        if (session.role !== ROLES.SUPERADMIN && session.role !== ROLES.GROUP_ADMIN && session.role !== ROLES.MEMBER) {
+          return sendJson(res, 403, { status: false, message: 'Tidak memiliki akses ke riwayat audit.' });
+        }
       }
       // Attachment and snapshot export are admin-only — reject non-admins cheaply, before any Firestore hit.
       if (ADMIN_READ_ACTIONS.has(action) && !canWriteGroup(session, groupId, null, superadminEmails)) {
@@ -117,8 +121,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return sendJson(res, 404, { status: false, message: 'Grup tidak ditemukan.' });
       }
       if (!canReadGroup(session, groupId, groupInfo, superadminEmails) ||
-          (SUPERADMIN_READ_ACTIONS.has(action) &&
-            (session.role !== ROLES.SUPERADMIN || !canWriteGroup(session, groupId, groupInfo, superadminEmails))) ||
+          (action === 'audit' &&
+            (session.role === ROLES.SUPERADMIN || session.role === ROLES.GROUP_ADMIN) &&
+            !canWriteGroup(session, groupId, groupInfo, superadminEmails)) ||
           (ADMIN_READ_ACTIONS.has(action) && !canWriteGroup(session, groupId, groupInfo, superadminEmails))) {
         return unauthorized(res, 'Sesi sudah tidak berlaku setelah perubahan kredensial. Silakan masuk kembali.');
       }
@@ -131,7 +136,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (action === 'audit') {
-        return sendJson(res, 200, { status: true, data: { log: await readAuditLog(groupId, headers) } });
+        const auditLevel: AuditViewLevel | null = session.role === ROLES.SUPERADMIN
+          ? 'superadmin'
+          : (session.role === ROLES.GROUP_ADMIN && canWriteGroup(session, groupId, groupInfo, superadminEmails)
+              ? 'group_admin'
+              : (session.role === ROLES.MEMBER ? 'member' : null));
+        if (!auditLevel) {
+          return sendJson(res, 403, { status: false, message: 'Tidak memiliki akses ke riwayat audit.' });
+        }
+        const limit = typeof body.limit === 'number' ? body.limit : undefined;
+        const before = typeof body.before === 'string' ? body.before.trim() : undefined;
+        const page = await readAuditLogPage(groupId, headers, { limit, before, level: auditLevel });
+        return sendJson(res, 200, {
+          status: true,
+          data: {
+            log: page.entries,
+            level: auditLevel,
+            hasMore: page.hasMore,
+            nextBefore: page.nextBefore
+          }
+        });
       }
 
       if (action === 'readAttachment') {
@@ -140,7 +164,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       }
 
       if (action === 'exportSnapshot') {
-        const result = await exportSnapshot(groupId, body, headers);
+        const result = await exportSnapshot(groupId, body, headers, session);
         return sendJson(res, result.status ? 200 : (result.payloadTooLarge ? 413 : 400), result);
       }
 
@@ -169,6 +193,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       ? WRITE_HANDLERS[action]
       : (Object.hasOwn(ATTACHMENT_WRITE_HANDLERS, action) ? ATTACHMENT_WRITE_HANDLERS[action] : undefined);
     if (writeHandler) {
+      if (
+        SUPERADMIN_WRITE_ACTIONS.has(action) &&
+        (session.role !== ROLES.SUPERADMIN || !canWriteGroup(session, groupId, null, superadminEmails))
+      ) {
+        return sendJson(res, 403, { status: false, message: 'Hanya Super Admin yang dapat menghapus log audit.' });
+      }
       if (!canWriteGroup(session, groupId, null, superadminEmails)) {
         return sendJson(res, 403, { status: false, message: 'Hanya admin grup yang dapat mengubah data ini.' });
       }
@@ -182,10 +212,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         return unauthorized(res, 'Sesi sudah berakhir atau dicabut. Silakan masuk kembali.');
       }
       const groupInfo = await fsGet(groupDoc(groupId), headers);
-      if (!groupInfo) {
+      const allowMissingUtamaAuditWrite = SUPERADMIN_WRITE_ACTIONS.has(action) && groupId === 'utama' && session.role === ROLES.SUPERADMIN;
+      if (!groupInfo && !allowMissingUtamaAuditWrite) {
         return sendJson(res, 404, { status: false, message: 'Grup tidak ditemukan.' });
       }
-      if (!canWriteGroup(session, groupId, groupInfo, superadminEmails)) {
+      if (
+        !canWriteGroup(session, groupId, groupInfo, superadminEmails) ||
+        (SUPERADMIN_WRITE_ACTIONS.has(action) && session.role !== ROLES.SUPERADMIN)
+      ) {
         return unauthorized(res, 'Sesi sudah tidak berlaku setelah perubahan kredensial. Silakan masuk kembali.');
       }
       if (action !== 'restoreSnapshot' && isGroupRestoreInProgress(groupInfo)) {
@@ -194,8 +228,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
           message: 'Pemulihan snapshot grup sedang berlangsung. Coba lagi sebentar.'
         });
       }
-      const result = await writeHandler(groupId, body, headers);
-      if (result.status) {
+      const result = await writeHandler(groupId, body, headers, session);
+      if (result.status && groupInfo) {
         // Stamp group updatedAt so other clients detect the change, and hand the
         // timestamp back so the writing client can advance its own sync marker
         // (prevents its own badge turning red on the next heartbeat).

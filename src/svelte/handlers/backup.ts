@@ -20,7 +20,7 @@ import {
   isPlainRecord,
   parseSafeJson
 } from 'finkas/core/state';
-import { postToBackend, logAuditEvent } from 'finkas/core/api';
+import { postToBackend } from 'finkas/core/api';
 import { dataRequest } from 'finkas/core/api-client';
 import { requestAppRefresh } from 'finkas/core/mutation';
 import { showToast, isOnline, revealFileAction } from 'finkas/core/utils';
@@ -128,9 +128,6 @@ export const exportJSONBackup = async (btn?: HTMLElement | null) => {
   }
 
   flashDownloadRing(btn, 'Backup Siap');
-  const trxCount = backupData.stats?.totalTransaksi ?? backupData.data?.transaksi?.length ?? 0;
-  const attCount = backupData.stats?.totalAttachments ?? backupData.data?.attachments?.length ?? 0;
-  logAuditEvent('BACKUP_DATABASE', `Backup snapshot diunduh (${trxCount} transaksi, ${attCount} bukti)`);
   showToast('File backup JSON berhasil diunduh dari server!', 'success', revealFileAction(savedPath));
   if (btn?.closest?.('#modal-export') && !isReducedMotion()) {
     const t = setTimeout(() => closeModal('modal-export'), 520);

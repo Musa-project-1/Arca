@@ -105,8 +105,109 @@ test('audit refresh shows loading, errors, filtered counts and escaped details',
   byId('search-audit-log').dispatchEvent(new Event('input'));
   assert.equal(count.textContent, '0 entri');
   assert.match(tbody.textContent, /Belum ada aktivitas tercatat/);
+  byId('audit-filter-chips').querySelector('[data-audit-cat="all"]').click();
   setAdminRole('');
   setAdminSession('');
+});
+
+test('audit log adapts chip visibility for member, group_admin, and superadmin levels', async t => {
+  const byId = installDom(t);
+  setActiveGroupId('level-group');
+  const chips = byId('audit-filter-chips');
+  const chip = (cat) => chips.querySelector(`[data-audit-cat="${cat}"]`);
+  const clearBar = byId('audit-clear-bar');
+  const tbody = byId('audit-log-tbody');
+
+  // Member level: hides akses & grup, relabels master to Aturan Kas
+  setAdminRole('');
+  setAdminSession('');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: true,
+    data: { level: 'member', log: [{ ID_Log: 'LOG-1', Aksi: 'TAMBAH_TRANSAKSI', Timestamp: '2026-11-01T10:00:00Z', Detail: 'Kas masuk' }] }
+  }));
+  await renderAuditLogList();
+  assert.equal(chip('all').hidden, false);
+  assert.equal(chip('transaksi').hidden, false);
+  assert.equal(chip('master').hidden, false);
+  assert.equal(chip('master').textContent, 'Aturan Kas');
+  assert.equal(chip('akses').hidden, true);
+  assert.equal(chip('grup').hidden, true);
+  if (clearBar) assert.equal(clearBar.hidden, true, 'audit-clear-bar must stay hidden for member');
+  assert.equal(tbody.querySelector('.audit-del-btn'), null, 'audit-del-btn must not render for member');
+
+  // Group admin level: hides akses, shows grup and Data Master
+  setAdminRole('group_admin');
+  setAdminSession('tok-ga');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: true,
+    data: { level: 'group_admin', log: [{ ID_Log: 'LOG-2', Aksi: 'BACKUP_DATABASE', Timestamp: '2026-11-01T10:00:00Z', Detail: 'Backup ok' }] }
+  }));
+  await renderAuditLogList();
+  assert.equal(chip('master').hidden, false);
+  assert.equal(chip('master').textContent, 'Data Master');
+  assert.equal(chip('grup').hidden, false);
+  assert.equal(chip('akses').hidden, true);
+  if (clearBar) assert.equal(clearBar.hidden, true, 'audit-clear-bar must stay hidden for group_admin');
+  assert.equal(tbody.querySelector('.audit-del-btn'), null, 'audit-del-btn must not render for group_admin');
+
+  // Superadmin level: shows all 5 chips, clear bar, and per-row delete button
+  setAdminRole('superadmin');
+  setAdminSession('tok-sa');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    status: true,
+    data: { level: 'superadmin', log: [{ ID_Log: 'LOG-3', Aksi: 'LOGIN_ADMIN', Timestamp: '2026-11-01T10:00:00Z', Detail: 'Login ok' }] }
+  }));
+  await renderAuditLogList();
+  for (const cat of ['all', 'transaksi', 'master', 'akses', 'grup']) {
+    assert.equal(chip(cat).hidden, false, `${cat} should be visible for superadmin`);
+  }
+  if (clearBar) assert.equal(clearBar.hidden, false, 'audit-clear-bar must be visible for superadmin');
+  assert.ok(tbody.querySelector('.audit-del-btn'), 'audit-del-btn must render for superadmin when ID_Log is present');
+  setAdminRole('');
+  setAdminSession('');
+});
+
+test('audit log renders actor chip and transaction receipt/deleted states', t => {
+  const byId = installDom(t);
+  const tbody = byId('audit-log-tbody');
+  syncAuditLogRows({
+    status: 'ready',
+    totalCount: 2,
+    rows: [
+      {
+        key: '1',
+        timestampText: '01 Nov 2026',
+        label: 'Tambah Transaksi',
+        tone: 'accent',
+        icon: 'ph-plus-circle',
+        detail: 'Setoran TRX-100',
+        actor: 'Bendahara A',
+        targetTrxId: 'TRX-100',
+        canOpenTrx: true,
+        trxDeleted: false
+      },
+      {
+        key: '2',
+        timestampText: '02 Nov 2026',
+        label: 'Hapus Transaksi',
+        tone: 'danger',
+        icon: 'ph-trash',
+        detail: 'Hapus TRX-999',
+        actor: 'Super Admin',
+        targetTrxId: 'TRX-999',
+        canOpenTrx: false,
+        trxDeleted: true
+      }
+    ]
+  });
+  const [liveRow, deletedRow] = tbody.rows;
+  assert.equal(liveRow.querySelector('.audit-actor-chip').textContent.trim(), 'Bendahara A');
+  assert.equal(liveRow.querySelector('.audit-trx-link').dataset.trxId, 'TRX-100');
+  assert.equal(liveRow.querySelector('.audit-trx-deleted'), null);
+
+  assert.equal(deletedRow.querySelector('.audit-actor-chip').textContent.trim(), 'Super Admin');
+  assert.equal(deletedRow.querySelector('.audit-trx-link'), null);
+  assert.match(deletedRow.querySelector('.audit-trx-deleted').textContent, /Sudah dihapus/);
 });
 
 test('skipped month cards follow descending stored keys and sync the count', t => {

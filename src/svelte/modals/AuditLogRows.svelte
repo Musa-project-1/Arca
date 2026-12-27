@@ -1,5 +1,6 @@
 <script lang="ts">
   import { auditLogStore } from '../stores/master.svelte';
+  import { openAuditTransaction, deleteAuditLogEntry } from '../handlers/audit-log';
 </script>
 
 {#if auditLogStore.status === 'loading'}
@@ -13,7 +14,7 @@
     <tr>
       <td class="td-audit-time">{row.timestampText}</td>
       <td class="td-audit-aksi ws-nowrap"><span class="audit-action-pill is-{row.tone}"><i class="ph {row.icon}" aria-hidden="true"></i> {row.label}</span></td>
-      <td class="td-audit-detail">{row.detail}</td>
+      <td class="td-audit-detail">{row.detail}{#if row.actor || row.canOpenTrx || row.trxDeleted || (auditLogStore.level === 'superadmin' && row.idLog)}<div class="audit-detail-meta">{#if row.actor}<span class="audit-actor-chip"><i class="ph ph-user" aria-hidden="true"></i> {row.actor}</span>{/if}{#if row.canOpenTrx && row.targetTrxId}<button type="button" class="audit-trx-link" data-trx-id={row.targetTrxId} onclick={() => openAuditTransaction(row.targetTrxId!)}><i class="ph ph-receipt" aria-hidden="true"></i> <span>Lihat Struk</span></button>{:else if row.trxDeleted}<span class="audit-trx-deleted"><i class="ph ph-prohibit" aria-hidden="true"></i> <span>Sudah dihapus</span></span>{/if}{#if auditLogStore.level === 'superadmin' && row.idLog}<button type="button" class="audit-del-btn" data-id-log={row.idLog} title="Hapus entri log" aria-label="Hapus entri log" onclick={() => deleteAuditLogEntry(row.idLog!, row.label)}><i class="ph ph-trash" aria-hidden="true"></i></button>{/if}</div>{/if}</td>
     </tr>
   {/each}
 {/if}

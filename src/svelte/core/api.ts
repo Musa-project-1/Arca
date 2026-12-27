@@ -157,12 +157,76 @@ export const postToBackend = async <T=MutationData>(payload: {action: string, gr
 };
 
 /** Fetch the audit trail for the selected group. */
-export const fetchAuditLogApi = async (targetGroupId?: string): Promise<{status: boolean, data: {log: object[]}, message?: string}> => {
+export const fetchAuditLogApi = async (
+  targetGroupId?: string,
+  opts?: { limit?: number; before?: string }
+): Promise<{
+  status: boolean;
+  data: {
+    log: object[];
+    level: 'member' | 'group_admin' | 'superadmin' | '';
+    hasMore: boolean;
+    nextBefore: string;
+  };
+  message?: string;
+}> => {
   const groupId = targetGroupId || getActiveGroupId();
-  const res: ResponseFor<{log: object[]}> = await dataRequest({ action: 'audit', groupId, payload: { groupId } });
-  if (!res) return { status: false, message: 'Tidak dapat terhubung ke server.', data: { log: [] } };
-  if (!res.status) return { status: false, message: res.message, data: { log: [] } };
-  return { status: true, data: { log: res.data?.log || [] } };
+  const payload = {
+    groupId,
+    ...(opts?.limit ? { limit: opts.limit } : {}),
+    ...(opts?.before ? { before: opts.before } : {})
+  };
+  const res: ResponseFor<{
+    log?: object[];
+    level?: 'member' | 'group_admin' | 'superadmin' | '';
+    hasMore?: boolean;
+    nextBefore?: string;
+  }> = await dataRequest({ action: 'audit', groupId, payload });
+  if (!res) return { status: false, message: 'Tidak dapat terhubung ke server.', data: { log: [], level: '', hasMore: false, nextBefore: '' } };
+  if (!res.status) return { status: false, message: res.message, data: { log: [], level: '', hasMore: false, nextBefore: '' } };
+  return {
+    status: true,
+    data: {
+      log: res.data?.log || [],
+      level: res.data?.level || '',
+      hasMore: Boolean(res.data?.hasMore),
+      nextBefore: String(res.data?.nextBefore || '')
+    }
+  };
+};
+
+/** Delete a single audit log entry (Super Admin only). */
+export const deleteAuditLogEntryApi = async (
+  idLog: string,
+  targetGroupId?: string
+): Promise<{ status: boolean; message?: string }> => {
+  const groupId = targetGroupId || getActiveGroupId();
+  const res: ResponseFor<unknown> = await dataRequest({
+    action: 'hapusAuditLog',
+    groupId,
+    payload: { groupId, idLog },
+    needsWrite: true
+  });
+  if (!res) return { status: false, message: 'Tidak dapat terhubung ke server.' };
+  if (!res.status) return { status: false, message: res.message || 'Gagal menghapus entri log audit.' };
+  return { status: true, message: res.message };
+};
+
+/** Clear audit log entries for a group (Super Admin only). */
+export const clearAuditLogApi = async (
+  mode: 'all' | 'older_than_30d',
+  targetGroupId?: string
+): Promise<{ status: boolean; message?: string; data?: { deleted?: number } }> => {
+  const groupId = targetGroupId || getActiveGroupId();
+  const res: ResponseFor<{ deleted?: number }> = await dataRequest({
+    action: 'bersihkanAuditLog',
+    groupId,
+    payload: { groupId, mode },
+    needsWrite: true
+  });
+  if (!res) return { status: false, message: 'Tidak dapat terhubung ke server.' };
+  if (!res.status) return { status: false, message: res.message || 'Gagal membersihkan log audit.' };
+  return { status: true, message: res.message, data: res.data || {} };
 };
 
 /** Fetch the public group directory. */

@@ -6,8 +6,8 @@ use finkas_core::dues::{
     member_total_contribution, wib_billing_period, DuesLedger, DuesMonth, DuesStatus,
 };
 use finkas_core::models::{
-    format_rp_compact, is_unsynced_temp_id, Anggota, AuditEntry, Kategori, LedgerState, Transaksi,
-    NAMA_BULAN, NAMA_BULAN_SINGKAT,
+    audit_action_meta, audit_category_label_for_view, format_rp_compact, is_unsynced_temp_id,
+    Anggota, AuditEntry, Kategori, LedgerState, Transaksi, NAMA_BULAN, NAMA_BULAN_SINGKAT,
 };
 use finkas_core::stats::StatsSummary;
 use serde_json::{json, Value};
@@ -1668,58 +1668,128 @@ pub fn validate_snapshot_restore_bytes(
 }
 
 /// Audit log category code:
-/// `0 = Semua`, `1 = Transaksi`, `2 = Data Master`, `3 = Keamanan & Akses`, `4 = Grup & Backup`.
+/// `0 = Semua`, `1 = Transaksi`, `2 = Data Master / Aturan Kas`, `3 = Keamanan & Akses`, `4 = Grup & Backup`.
 pub fn classify_audit_category(aksi: &str) -> i32 {
-    let lower = aksi.to_ascii_lowercase();
-    if lower.contains("transaksi") || lower.contains("bulk") || lower.contains("bukti") {
-        1
-    } else if lower.contains("anggota")
-        || lower.contains("kategori")
-        || lower.contains("kas")
-        || lower.contains("skipped")
-        || lower.contains("libur")
-        || lower.contains("rekening")
-        || lower.contains("payment")
-    {
-        2
-    } else if lower.contains("login")
-        || lower.contains("logout")
-        || lower.contains("pin")
-        || lower.contains("admin")
-        || lower.contains("akses")
-        || lower.contains("super")
-        || lower.contains("auth")
-    {
-        3
-    } else if lower.contains("grup")
-        || lower.contains("group")
-        || lower.contains("backup")
-        || lower.contains("snapshot")
-        || lower.contains("restore")
-    {
-        4
-    } else {
-        1
-    }
+    audit_action_meta(aksi).1
 }
 
 pub fn audit_category_label(cat: i32) -> &'static str {
-    match cat {
-        1 => "Transaksi",
-        2 => "Data Master",
-        3 => "Keamanan",
-        4 => "Grup & Backup",
-        _ => "Umum",
+    audit_category_label_for_view(cat, false)
+}
+
+/// Extract a `TRX-...` identifier from `entry.target_id` or fallback to scanning `entry.detail`.
+pub fn extract_audit_trx_id(entry: &AuditEntry) -> String {
+    let tid = entry.target_id.trim();
+    if tid.starts_with("TRX-") {
+        return tid.to_owned();
+    }
+    let detail = entry.detail.as_str();
+    let mut search = detail;
+    while let Some(pos) = search.find("TRX-") {
+        let rest = &search[pos..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+            .unwrap_or(rest.len());
+        let token = &rest[..end];
+        if token.len() > 4 {
+            return token.to_owned();
+        }
+        search = &rest[4..];
+    }
+    String::new()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AuditSummary {
+    pub total_loaded: i32,
+    pub trx_count: i32,
+    pub sensitive_count: i32,
+}
+
+pub fn compute_audit_summary(entries: &[AuditEntry]) -> AuditSummary {
+    let mut total_loaded = 0i32;
+    let mut trx_count = 0i32;
+    let mut sensitive_count = 0i32;
+    for e in entries {
+        total_loaded += 1;
+        let (_, cat, tone) = audit_action_meta(&e.aksi);
+        if cat == 1 {
+            trx_count += 1;
+        }
+        if tone >= 2 {
+            sensitive_count += 1;
+        }
+    }
+    AuditSummary {
+        total_loaded,
+        trx_count,
+        sensitive_count,
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct AuditRowData {
+    pub id_log: String,
     pub timestamp: String,
     pub aksi: String,
+    pub action_code: String,
     pub detail: String,
+    pub actor: String,
     pub category: i32,
+    pub tone: i32,
     pub badge_label: String,
+    pub target_trx_id: String,
+    pub can_open_trx: bool,
+    pub trx_deleted: bool,
+}
+
+/// Filter audit entries with target transaction resolution and Member vs Admin badge labels.
+pub fn filter_audit_entries_with_ctx(
+    entries: &[AuditEntry],
+    category_filter: i32,
+    query: &str,
+    existing_trx_ids: &HashSet<String>,
+    is_member_view: bool,
+) -> Vec<AuditRowData> {
+    let q = query.trim().to_ascii_lowercase();
+    entries
+        .iter()
+        .filter_map(|e| {
+            let (label, cat, tone) = audit_action_meta(&e.aksi);
+            if category_filter != 0 && cat != category_filter {
+                return None;
+            }
+            if !q.is_empty() {
+                let hit = label.to_ascii_lowercase().contains(&q)
+                    || e.aksi.to_ascii_lowercase().contains(&q)
+                    || e.detail.to_ascii_lowercase().contains(&q)
+                    || e.actor.to_ascii_lowercase().contains(&q)
+                    || e.target_id.to_ascii_lowercase().contains(&q)
+                    || e.timestamp.to_ascii_lowercase().contains(&q);
+                if !hit {
+                    return None;
+                }
+            }
+            let target_trx_id = extract_audit_trx_id(e);
+            let can_open_trx =
+                !target_trx_id.is_empty() && existing_trx_ids.contains(&target_trx_id);
+            let trx_deleted = !target_trx_id.is_empty() && !can_open_trx;
+            Some(AuditRowData {
+                id_log: e.id_log.clone(),
+                timestamp: format_wib_short(&e.timestamp),
+                aksi: label,
+                action_code: e.aksi.clone(),
+                detail: e.detail.clone(),
+                actor: e.actor.trim().to_owned(),
+                category: cat,
+                tone,
+                badge_label: audit_category_label_for_view(cat, is_member_view).to_owned(),
+                target_trx_id,
+                can_open_trx,
+                trx_deleted,
+            })
+        })
+        .collect()
 }
 
 pub fn filter_audit_entries(
@@ -1727,30 +1797,36 @@ pub fn filter_audit_entries(
     category_filter: i32,
     query: &str,
 ) -> Vec<AuditRowData> {
+    let empty = HashSet::new();
+    filter_audit_entries_with_ctx(entries, category_filter, query, &empty, false)
+}
+
+/// Filter raw `AuditEntry` slice using the same rules as `filter_audit_entries_with_ctx`
+/// (used for exporting the currently visible audit entries as CSV).
+pub fn filter_audit_raw_entries(
+    entries: &[AuditEntry],
+    category_filter: i32,
+    query: &str,
+) -> Vec<AuditEntry> {
     let q = query.trim().to_ascii_lowercase();
     entries
         .iter()
-        .filter_map(|e| {
-            let cat = classify_audit_category(&e.aksi);
+        .filter(|e| {
+            let (label, cat, _) = audit_action_meta(&e.aksi);
             if category_filter != 0 && cat != category_filter {
-                return None;
+                return false;
             }
             if !q.is_empty() {
-                let hit = e.aksi.to_ascii_lowercase().contains(&q)
+                return label.to_ascii_lowercase().contains(&q)
+                    || e.aksi.to_ascii_lowercase().contains(&q)
                     || e.detail.to_ascii_lowercase().contains(&q)
+                    || e.actor.to_ascii_lowercase().contains(&q)
+                    || e.target_id.to_ascii_lowercase().contains(&q)
                     || e.timestamp.to_ascii_lowercase().contains(&q);
-                if !hit {
-                    return None;
-                }
             }
-            Some(AuditRowData {
-                timestamp: format_wib_short(&e.timestamp),
-                aksi: e.aksi.clone(),
-                detail: e.detail.clone(),
-                category: cat,
-                badge_label: audit_category_label(cat).to_owned(),
-            })
+            true
         })
+        .cloned()
         .collect()
 }
 
@@ -2101,6 +2177,55 @@ mod tests {
         assert_eq!(classify_audit_category("hapusAnggota"), 2);
         assert_eq!(classify_audit_category("loginAdmin"), 3);
         assert_eq!(classify_audit_category("restoreSnapshot"), 4);
+        assert_eq!(classify_audit_category("UBAH_NAMA"), 4);
+
+        let entries = vec![
+            AuditEntry {
+                id_log: "L1".into(),
+                aksi: "EDIT_TRANSAKSI".into(),
+                detail: "Koreksi nominal TRX-101".into(),
+                timestamp: "2026-03-10T05:00:00Z".into(),
+                actor: "Bendahara".into(),
+                actor_role: "group_admin".into(),
+                target_id: "".into(),
+            },
+            AuditEntry {
+                id_log: "L2".into(),
+                aksi: "HAPUS_TRANSAKSI".into(),
+                detail: "Hapus salah input".into(),
+                timestamp: "2026-03-11T05:00:00Z".into(),
+                actor: "Admin".into(),
+                actor_role: "superadmin".into(),
+                target_id: "TRX-999".into(),
+            },
+            AuditEntry {
+                id_log: "L3".into(),
+                aksi: "UBAH_NOMINAL_KAS".into(),
+                detail: "Iuran jadi Rp 20.000".into(),
+                timestamp: "2026-03-12T05:00:00Z".into(),
+                actor: "".into(),
+                actor_role: "".into(),
+                target_id: "".into(),
+            },
+        ];
+        let mut live_ids = HashSet::new();
+        live_ids.insert("TRX-101".to_owned());
+        let rows = filter_audit_entries_with_ctx(&entries, 0, "", &live_ids, true);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].aksi, "Edit Transaksi");
+        assert_eq!(rows[0].tone, 2);
+        assert_eq!(rows[0].target_trx_id, "TRX-101");
+        assert!(rows[0].can_open_trx);
+        assert!(!rows[0].trx_deleted);
+        assert_eq!(rows[1].aksi, "Hapus Transaksi");
+        assert_eq!(rows[1].tone, 3);
+        assert!(!rows[1].can_open_trx);
+        assert!(rows[1].trx_deleted);
+        assert_eq!(rows[2].badge_label, "Aturan Kas");
+        let summary = compute_audit_summary(&entries);
+        assert_eq!(summary.total_loaded, 3);
+        assert_eq!(summary.trx_count, 2);
+        assert_eq!(summary.sensitive_count, 3);
 
         assert_eq!(format_rp_mode(-1_500_000, true), "\u{2212}Rp 1,5 Jt");
         assert_eq!(format_rp_mode(25_000, true), "Rp 25.000");

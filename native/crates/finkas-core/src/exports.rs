@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 use crate::accounting::{escape_csv_formula, parse_jakarta_timestamp, CashReport};
 use crate::dues::{wib_billing_period, DuesLedger, DuesStatus};
 use crate::models::{
-    escape_html, format_rp, format_rp_i128, format_wib_datetime, format_wib_datetime_long,
-    is_unsynced_temp_id, normalize_payment_account, LedgerState, Transaksi, NAMA_BULAN,
+    audit_action_meta, audit_category_label, escape_html, format_rp, format_rp_i128,
+    format_wib_datetime, format_wib_datetime_long, is_unsynced_temp_id, normalize_payment_account,
+    AuditEntry, LedgerState, Transaksi, NAMA_BULAN,
 };
 
 const BLOCKED_REPORT_HTML: &str =
@@ -94,6 +95,62 @@ pub fn export_history_csv(state: &LedgerState, transactions: &[Transaksi]) -> St
                 escape_csv_formula(tahun, false),
                 row.nominal.to_string(),
                 escape_csv_formula(&row.keterangan, false),
+            ]
+            .join(";"),
+        );
+    }
+
+    format!("\u{feff}{}", lines.join("\r\n"))
+}
+
+/// Export audit log entries as UTF-8 BOM semicolon-delimited CSV with formula neutralization.
+pub fn export_audit_csv(_group_name: &str, entries: &[AuditEntry]) -> String {
+    let header = [
+        "Waktu (WIB)",
+        "Kategori",
+        "Aksi",
+        "Pelaku",
+        "ID Referensi",
+        "Detail",
+    ]
+    .map(|h| escape_csv_formula(h, false))
+    .join(";");
+
+    let mut lines = Vec::with_capacity(entries.len() + 1);
+    lines.push(header);
+
+    for entry in entries {
+        let waktu = parse_jakarta_timestamp(&Value::String(entry.timestamp.clone()))
+            .map(|p| p.full_str)
+            .unwrap_or_else(|| {
+                let raw = entry.timestamp.trim();
+                if raw.is_empty() {
+                    "-".to_owned()
+                } else {
+                    raw.to_owned()
+                }
+            });
+        let (aksi_label, cat, _) = audit_action_meta(&entry.aksi);
+        let kategori = audit_category_label(cat);
+        let pelaku = if entry.actor.trim().is_empty() {
+            "-"
+        } else {
+            entry.actor.trim()
+        };
+        let target = if entry.target_id.trim().is_empty() {
+            "-"
+        } else {
+            entry.target_id.trim()
+        };
+
+        lines.push(
+            [
+                escape_csv_formula(&waktu, false),
+                escape_csv_formula(kategori, false),
+                escape_csv_formula(&aksi_label, false),
+                escape_csv_formula(pelaku, false),
+                escape_csv_formula(target, false),
+                escape_csv_formula(&entry.detail, false),
             ]
             .join(";"),
         );
@@ -748,6 +805,34 @@ mod tests {
         assert!(csv.starts_with('\u{feff}'));
         assert!(csv.contains("\"'=SUM(A1:A2)\""));
         assert!(csv.contains(";10000;"));
+    }
+
+    #[test]
+    fn audit_csv_includes_bom_neutralizes_formulas_and_aligns_columns() {
+        let entries = vec![AuditEntry {
+            id_log: "LOG-1".into(),
+            aksi: "EDIT_TRANSAKSI".into(),
+            detail: "=SUM(A1)".into(),
+            timestamp: "2026-03-10T05:00:00Z".into(),
+            actor: "Bendahara".into(),
+            actor_role: "group_admin".into(),
+            target_id: "TRX-123".into(),
+        }];
+        let csv = export_audit_csv("Kas RT", &entries);
+        assert!(csv.starts_with('\u{feff}'));
+        let body = csv.trim_start_matches('\u{feff}');
+        let rows: Vec<&str> = body.split("\r\n").collect();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            rows[0],
+            "\"Waktu (WIB)\";\"Kategori\";\"Aksi\";\"Pelaku\";\"ID Referensi\";\"Detail\""
+        );
+        assert!(rows[1].contains("\"Transaksi\""));
+        assert!(rows[1].contains("\"Edit Transaksi\""));
+        assert!(rows[1].contains("\"Bendahara\""));
+        assert!(rows[1].contains("\"TRX-123\""));
+        assert!(rows[1].contains("\"'=SUM(A1)\""));
+        assert_eq!(rows[1].matches(';').count(), 5);
     }
 
     #[test]

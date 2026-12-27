@@ -10,6 +10,7 @@
     saveKasStart,
     saveMonthlyFee,
   } from '../../handlers/master';
+  import { exportAuditLogCsv, loadMoreAuditLog, clearAuditLog } from '../../handlers/audit-log';
   import { renderOfflineQueueList } from '../../handlers/offlineQueue';
   import { bukaProfilAnggota } from '../../handlers/profile';
 
@@ -19,6 +20,10 @@
     switchTab(tab, 'modal-kelola-master');
   };
   const onRefreshAudit = (e: MouseEvent) => { e.stopPropagation(); renderAuditLogList(); };
+  const onExportAuditCsv = (e: MouseEvent) => { e.stopPropagation(); exportAuditLogCsv(); };
+  const onLoadMoreAudit = (e: MouseEvent) => { e.stopPropagation(); loadMoreAuditLog(); };
+  const onClearAudit30d = (e: MouseEvent) => { e.stopPropagation(); clearAuditLog('older_than_30d'); };
+  const onClearAuditAll = (e: MouseEvent) => { e.stopPropagation(); clearAuditLog('all'); };
   const onSaveKasStart = (e: MouseEvent) => { e.stopPropagation(); saveKasStart(); };
   const onSaveMonthlyFee = (e: MouseEvent) => { e.stopPropagation(); saveMonthlyFee(); };
   const onAddSkip = (e: MouseEvent) => { e.stopPropagation(); addSkippedMonth(); };
@@ -74,6 +79,9 @@
           </div>
         </div>
         <div class="audit-header-actions">
+          <button type="button" id="btn-export-audit-csv" class="btn btn-outline btn-secondary audit-export-btn" data-action="export-audit-csv" aria-label="Ekspor CSV" onclick={onExportAuditCsv}>
+            <i class="ph ph-download-simple" aria-hidden="true"></i> <span>Ekspor CSV</span>
+          </button>
           <button type="button" id="btn-refresh-audit-log" class="btn btn-outline btn-secondary audit-refresh-btn" data-action="refresh-audit-log" aria-label="Refresh" onclick={onRefreshAudit}>
             <i class="ph ph-arrow-clockwise" aria-hidden="true"></i> <span>Refresh</span>
           </button>
@@ -99,6 +107,13 @@
             <button type="button" class="audit-chip" data-audit-cat="akses" role="tab" aria-selected="false">Keamanan &amp; Akses</button>
             <button type="button" class="audit-chip" data-audit-cat="grup" role="tab" aria-selected="false">Grup &amp; Backup</button>
           </div>
+          <div class="audit-clear-bar" id="audit-clear-bar" hidden>
+            <span class="audit-clear-label"><i class="ph-fill ph-broom" aria-hidden="true"></i> Pembersihan Log (Super Admin)</span>
+            <div class="audit-clear-actions">
+              <button type="button" id="btn-clear-audit-30d" class="btn btn-outline btn-sm audit-clear-btn" onclick={onClearAudit30d}>Hapus &gt; 30 Hari</button>
+              <button type="button" id="btn-clear-audit-all" class="btn btn-danger-outline btn-sm audit-clear-btn is-danger" onclick={onClearAuditAll}>Bersihkan Semua</button>
+            </div>
+          </div>
         </div>
 
         <div class="audit-ledger-wrapper">
@@ -114,6 +129,11 @@
               <tr><td colspan="3" class="td-muted-center">Memuat...</td></tr>
             </tbody>
           </table>
+        </div>
+        <div class="audit-load-more-wrap">
+          <button type="button" id="btn-audit-load-more" class="btn btn-outline btn-secondary audit-load-more-btn" hidden onclick={onLoadMoreAudit}>
+            <i class="ph ph-arrow-down" aria-hidden="true"></i> <span>Muat Lebih Banyak</span>
+          </button>
         </div>
       </div>
 

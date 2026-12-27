@@ -11,6 +11,7 @@
  * Allowed file formats: JPEG, PNG, WebP, PDF up to 512 KiB.
  */
 import type { FirestoreDoc, FirestoreHeaders } from '../src/types/finkas.d.ts';
+import type { VerifiedSessionClaims } from './_session.ts';
 import { Buffer } from 'node:buffer';
 import zlib from 'node:zlib';
 import type { GroupWriteHandler } from './_group-write.ts';
@@ -26,6 +27,7 @@ import {
 } from './_sa.ts';
 import {
   TRANSACTIONS_COLLECTION,
+  auditMetaFromSession,
   col,
   nowIso,
   parseDocId,
@@ -387,7 +389,7 @@ export function validateAttachmentInput(payload: ProofRequest): AttachmentValida
 /* ── Write Handlers ──────────────────────────────────────────────── */
 
 /** Upload or replace a transaction proof document and update Bukti metadata atomically. */
-export async function uploadAttachment(gid: string, payload: ProofRequest, headers: FirestoreHeaders) {
+export async function uploadAttachment(gid: string, payload: ProofRequest, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const check = validateAttachmentInput(payload);
   if (!check.valid) return fail(check.error);
 
@@ -443,7 +445,8 @@ export async function uploadAttachment(gid: string, payload: ProofRequest, heade
     gid,
     'UPLOAD_BUKTI',
     `ID: ${idTransaksi} (${name}, ${size} B)`,
-    headers
+    headers,
+    { ...auditMetaFromSession(session), targetId: idTransaksi }
   );
 
   return ok('Bukti transaksi berhasil diunggah.', {
@@ -453,7 +456,7 @@ export async function uploadAttachment(gid: string, payload: ProofRequest, heade
 }
 
 /** Delete a transaction proof document and clear Bukti metadata atomically. */
-export async function deleteAttachment(gid: string, payload: ProofRequest, headers: FirestoreHeaders) {
+export async function deleteAttachment(gid: string, payload: ProofRequest, headers: FirestoreHeaders, session?: VerifiedSessionClaims | null) {
   const parsedId = parseDocId(payload?.idTransaksi ?? payload?.dataForm?.idTransaksi);
   if (parsedId.error || !parsedId.id) {
     return fail(parsedId.error || 'ID transaksi tidak valid.');
@@ -490,7 +493,7 @@ export async function deleteAttachment(gid: string, payload: ProofRequest, heade
   ];
 
   await fsCommit(writes, headers);
-  await writeAuditLog(gid, 'HAPUS_BUKTI', `ID: ${idTransaksi}`, headers);
+  await writeAuditLog(gid, 'HAPUS_BUKTI', `ID: ${idTransaksi}`, headers, { ...auditMetaFromSession(session), targetId: idTransaksi });
 
   return ok('Bukti transaksi berhasil dihapus.', { idTransaksi });
 }

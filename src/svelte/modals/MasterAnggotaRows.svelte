@@ -426,11 +426,21 @@
       font-size: 11px; font-weight: 700; letter-spacing: 0.05em; line-height: 1.3; flex-shrink: 0;
       background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning);
     }
+    .audit-super-badge.is-member {
+      background: var(--income-bg); border-color: var(--income-border); color: var(--income-strong);
+    }
+    .audit-super-badge.is-admin {
+      background: var(--accent-tint); border-color: var(--accent-border); color: var(--accent-strong);
+    }
+    .audit-super-badge.is-super {
+      background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning);
+    }
     #modal-audit-log .audit-subtitle {
       margin: 2px 0 0; font-size: 0.78125rem; font-weight: 500; color: var(--text-muted); line-height: 1.4;
     }
     .audit-header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-    #modal-audit-log .audit-sheet-header .audit-refresh-btn {
+    #modal-audit-log .audit-sheet-header .audit-refresh-btn,
+    #modal-audit-log .audit-sheet-header .audit-export-btn {
       min-width: 0; min-height: 34px; height: 34px; padding: 0 12px;
       font-size: 12.5px; font-weight: 700; border-radius: 10px;
       display: inline-flex; align-items: center; gap: 6px;
@@ -475,6 +485,28 @@
     .audit-chip:focus-visible,
     #modal-audit-log .audit-refresh-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     .audit-chip.active { background: var(--accent-tint); border-color: var(--accent-border); color: var(--accent-strong); font-weight: 700; }
+    .audit-clear-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 6px 10px; border-radius: 10px; border: 1px dashed var(--danger-border);
+      background: color-mix(in srgb, var(--danger-bg) 55%, var(--surface));
+    }
+    .audit-clear-bar[hidden] { display: none; }
+    .audit-clear-label {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11.5px; font-weight: 700; color: var(--danger);
+    }
+    .audit-clear-actions { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .audit-clear-btn {
+      height: 28px; min-height: 28px; padding: 0 10px; border-radius: 8px;
+      font-size: 11.5px; font-weight: 700; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .audit-clear-btn.is-danger {
+      color: var(--danger); border-color: var(--danger-border);
+    }
+    .audit-clear-btn.is-danger:hover {
+      background: var(--danger-bg); border-color: var(--danger);
+    }
 
     #modal-audit-log .audit-ledger-wrapper {
       border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
@@ -513,6 +545,49 @@
     .audit-action-pill.is-warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
     .audit-action-pill.is-danger { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
 
+    .audit-detail-meta {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 5px;
+    }
+    .audit-actor-chip {
+      display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: var(--r-pill);
+      font-size: 11px; font-weight: 600; line-height: 1.35;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted);
+    }
+    .audit-actor-chip i { font-size: 11.5px; }
+    .audit-trx-link {
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill);
+      font-size: 11px; font-weight: 700; line-height: 1.3; cursor: pointer;
+      background: var(--accent-tint); border: 1px solid var(--accent-border); color: var(--accent-strong);
+      transition: background 0.16s ease, border-color 0.16s ease;
+    }
+    .audit-trx-link:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .audit-trx-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .audit-trx-deleted {
+      display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: var(--r-pill);
+      font-size: 11px; font-weight: 600; line-height: 1.35;
+      background: var(--surface-2); border: 1px dashed var(--border); color: var(--text-faint);
+    }
+    .audit-del-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 24px; height: 24px; padding: 0; border-radius: 6px; cursor: pointer;
+      border: 1px solid transparent; background: transparent; color: var(--text-faint);
+      margin-inline-start: auto;
+      transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+    .audit-del-btn:hover {
+      background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger);
+    }
+    .audit-del-btn:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+    .audit-load-more-wrap {
+      display: flex; justify-content: center; flex-shrink: 0;
+    }
+    .audit-load-more-wrap:has(> .audit-load-more-btn[hidden]) { display: none; }
+    .audit-load-more-btn {
+      min-height: 34px; height: 34px; padding: 0 14px; border-radius: 10px;
+      font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .audit-load-more-btn.is-loading i { animation: auditSpin 0.8s linear infinite; }
+
     #modal-audit-log .audit-sheet-footer {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
       padding: 11px 20px; border-radius: 0 0 20px 20px; margin: 0; flex-shrink: 0;
@@ -540,10 +615,12 @@
       #modal-audit-log .audit-header-emblem { width: 34px; height: 34px; min-width: 34px; min-height: 34px; font-size: 16px; }
       #modal-audit-log .audit-header-copy h2 { font-size: 15px; }
       #modal-audit-log .audit-subtitle { font-size: 11px; line-height: 1.3; }
-      #modal-audit-log .audit-sheet-header .audit-refresh-btn {
+      #modal-audit-log .audit-sheet-header .audit-refresh-btn,
+      #modal-audit-log .audit-sheet-header .audit-export-btn {
         width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; font-size: 18px;
       }
-      #modal-audit-log .audit-sheet-header .audit-refresh-btn span { display: none; }
+      #modal-audit-log .audit-sheet-header .audit-refresh-btn span,
+      #modal-audit-log .audit-sheet-header .audit-export-btn span { display: none; }
       #modal-audit-log .audit-sheet-header .close-modal-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; }
       #modal-audit-log .audit-sheet-body { padding: 10px 14px 12px; gap: 9px; overflow-y: auto; overscroll-behavior: contain; }
       #modal-audit-log .audit-search-box .form-control { min-height: 40px; height: 40px; padding: 5px 10px 5px 34px; font-size: max(1rem, 1em); }

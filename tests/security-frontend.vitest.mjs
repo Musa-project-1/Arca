@@ -594,6 +594,11 @@ test('SEC-41: escapeCsvFormula neutralizes formula triggers after embedded newli
 test('SEC-42: AUDIT_ACTION_LABELS and renderPassbookEmblem block prototype keys', () => {
   assert.equal(Object.getPrototypeOf(sdk.AUDIT_ACTION_LABELS), null);
   assert.equal(sdk.AUDIT_ACTION_LABELS.LOGIN_ADMIN.label, 'Login Admin');
+  assert.equal(sdk.AUDIT_ACTION_LABELS.HAPUS_TRANSAKSI_MASSAL.label, 'Hapus Massal');
+  assert.equal(sdk.AUDIT_ACTION_LABELS.UPLOAD_BUKTI.label, 'Unggah Bukti');
+  assert.equal(sdk.AUDIT_ACTION_LABELS.HAPUS_BUKTI.label, 'Hapus Bukti');
+  assert.equal(sdk.AUDIT_ACTION_LABELS.LOGIN_GOOGLE_DITOLAK.label, 'Google Ditolak');
+  assert.equal(sdk.AUDIT_ACTION_LABELS.BERSIHKAN_AUDIT.label, 'Bersihkan Audit');
   for (const protoKey of ['toString', 'constructor', 'valueOf', 'hasOwnProperty', '__proto__']) {
     assert.equal(sdk.AUDIT_ACTION_LABELS[protoKey], undefined);
     const svg = sdk.renderPassbookEmblem(protoKey);

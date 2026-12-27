@@ -40,10 +40,12 @@ use crate::controller::{
     handle_save_backup_config, handle_submit_composer,
     open_composer_for_bulk, open_composer_modal_tab, open_quickpay_modal, request_switch_group,
     spawn_add_super_admin, spawn_boot, spawn_check_updates, spawn_download_attachment,
+    handle_audit_open_transaction, handle_export_audit_csv,
+    request_clear_audit_log, request_delete_audit_entry,
     spawn_export_snapshot, spawn_fetch_audit_log, spawn_fetch_group_admin_list,
     spawn_fetch_group_data, spawn_fetch_super_admins, spawn_group_admin_create,
     spawn_group_admin_rename, spawn_group_admin_set_credentials, spawn_group_admin_set_pin,
-    spawn_heartbeat, spawn_sync_queue, spawn_upload_attachment, spawn_verify_pin, step_dues_year,
+    spawn_heartbeat, spawn_load_more_audit_log, spawn_sync_queue, spawn_upload_attachment, spawn_verify_pin, step_dues_year,
     step_report_month, step_stats_year, submit_edit_trx, submit_iuran_modal, submit_ops_modal,
     submit_quickpay, tick_medallion_state, AppController, PendingConfirm, SharedController,
 };
@@ -525,10 +527,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
                         ctrl.borrow_mut().refresh_queue_ui(&ui);
                     }
                     6 => {
-                        let is_super = ctrl.borrow().client.is_super_admin();
-                        if is_super {
-                            spawn_fetch_audit_log(&ctrl, &ui);
-                        }
+                        spawn_fetch_audit_log(&ctrl, &ui);
                     }
                     7 => {
                         if ui.get_is_desktop() && ui.get_inspector_mode() == "theme" {
@@ -1500,6 +1499,51 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 let mut c = ctrl.borrow_mut();
                 c.audit_search = q.to_string();
                 c.refresh_audit_ui(&ui);
+            }
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
+        ui.on_audit_load_more_requested(move || {
+            if let Some(ui) = ui_w.upgrade() {
+                spawn_load_more_audit_log(&ctrl, &ui);
+            }
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
+        ui.on_audit_export_csv_requested(move || {
+            if let Some(ui) = ui_w.upgrade() {
+                handle_export_audit_csv(&ctrl, &ui);
+            }
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
+        ui.on_audit_open_trx(move |trx_id| {
+            if let Some(ui) = ui_w.upgrade() {
+                handle_audit_open_transaction(&ctrl, &ui, trx_id.as_str());
+            }
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
+        ui.on_audit_delete_row_requested(move |id_log, label| {
+            if let Some(ui) = ui_w.upgrade() {
+                request_delete_audit_entry(&ctrl, &ui, id_log.as_str(), label.as_str());
+            }
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        let ui_w = ui.as_weak();
+        ui.on_audit_clear_requested(move |mode| {
+            if let Some(ui) = ui_w.upgrade() {
+                request_clear_audit_log(&ctrl, &ui, mode.as_str());
             }
         });
     }

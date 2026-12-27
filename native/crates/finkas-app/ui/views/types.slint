@@ -147,11 +147,18 @@ export struct OfflineQueueItem {
 }
 
 export struct AuditLogItem {
+    id-log: string,
     timestamp: string,
     aksi: string,
+    action-code: string,
     detail: string,
+    actor: string,
     category: int,
+    tone: int,
     badge-label: string,
+    target-trx-id: string,
+    can-open-trx: bool,
+    trx-deleted: bool,
 }
 
 export struct PriorityMemberItem {

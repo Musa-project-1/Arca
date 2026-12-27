@@ -16,13 +16,13 @@ use finkas_core::attachments::{
 use finkas_core::auto_backup::{write_backup, AutoBackupStore};
 use finkas_core::dues::wib_billing_period;
 use finkas_core::exports::{
-    build_dues_reminder_wa, build_self_pay_draft, export_history_csv, format_annual_recap_html,
-    format_monthly_report_html, format_receipt_html, format_receipt_text,
+    build_dues_reminder_wa, build_self_pay_draft, export_audit_csv, export_history_csv,
+    format_annual_recap_html, format_monthly_report_html, format_receipt_html, format_receipt_text,
 };
 use finkas_core::models::{
     format_digits_with_dots, format_wib_datetime_long, is_unsynced_temp_id, is_valid_group_id,
-    normalize_payment_account, parse_monthly_fee_input, AuditEntry, BuktiMeta, Group, LedgerState,
-    PaymentAccount, SuperAdminEntry, Transaksi, NAMA_BULAN,
+    normalize_payment_account, parse_monthly_fee_input, AuditEntry, AuditLogPage, BuktiMeta, Group,
+    LedgerState, PaymentAccount, SuperAdminEntry, Transaksi, NAMA_BULAN,
 };
 use finkas_core::mutations::{
     build_add_bulk_transactions, build_add_category, build_add_member, build_add_skipped_month,
@@ -44,7 +44,8 @@ use crate::models_ui::{
     build_delete_member_dual_id, build_dues_view_with_compact, build_member_dues_cells,
     build_member_transactions_with_compact, build_palette_results,
     build_priority_members_with_compact, build_quickpay_months, build_stats_view_with_compact,
-    build_wa_chat_url, compute_totals, filter_audit_entries, filter_history_with_compact,
+    build_wa_chat_url, compute_audit_summary, compute_totals, filter_audit_entries_with_ctx,
+    filter_audit_raw_entries, filter_history_with_compact,
     find_default_dues_category_id, format_month_key_label, format_queue_row, format_rp_mode,
     format_rp_signed, format_wib_short, ledger_to_report_value, member_initials,
     member_summary_payload, member_summary_payload_with_compact, parse_wib_date_to_iso,
@@ -299,7 +300,18 @@ pub enum UiEvent {
     },
     AuditLogFetched {
         group_id: String,
-        res: ApiResult<Vec<AuditEntry>>,
+        append: bool,
+        res: ApiResult<AuditLogPage>,
+    },
+    AuditLogRowDeleted {
+        group_id: String,
+        id_log: String,
+        res: ApiResult<Value>,
+    },
+    AuditLogCleared {
+        group_id: String,
+        mode: String,
+        res: ApiResult<Value>,
     },
     SuperAdminsFetched {
         res: ApiResult<Vec<SuperAdminEntry>>,
@@ -402,6 +414,15 @@ pub enum PendingConfirm {
     RevokeSuperAdmin {
         email: String,
     },
+    DeleteAuditEntry {
+        group_id: String,
+        id_log: String,
+        label: String,
+    },
+    ClearAuditLog {
+        group_id: String,
+        mode: String,
+    },
     RestoreSnapshotStep1 {
         group_id: String,
         epoch_val: u64,
@@ -456,6 +477,19 @@ pub(crate) fn confirm_plan_is_valid(
             }
             if !is_super_admin {
                 return Err(ConfirmAuthError::NotSuperAdmin);
+            }
+            Ok(())
+        }
+        PendingConfirm::DeleteAuditEntry { group_id, .. }
+        | PendingConfirm::ClearAuditLog { group_id, .. } => {
+            if !is_effective_admin {
+                return Err(ConfirmAuthError::NotEffectiveAdmin);
+            }
+            if !is_super_admin {
+                return Err(ConfirmAuthError::NotSuperAdmin);
+            }
+            if group_id.is_empty() || group_id != active_group_id {
+                return Err(ConfirmAuthError::StaleGroup);
             }
             Ok(())
         }
@@ -621,6 +655,10 @@ pub struct AppController {
     pub audit_entries: Vec<AuditEntry>,
     pub audit_category_filter: i32,
     pub audit_search: String,
+    pub audit_has_more: bool,
+    pub audit_next_before: String,
+    pub audit_loading_more: bool,
+    pub audit_access_level: i32,
     pub pending_backup_folder: Option<String>,
 
     pub dues_year: i32,
@@ -864,6 +902,10 @@ impl AppController {
             audit_entries: Vec::new(),
             audit_category_filter: 0,
             audit_search: String::new(),
+            audit_has_more: false,
+            audit_next_before: String::new(),
+            audit_loading_more: false,
+            audit_access_level: 0,
             pending_backup_folder: None,
             dues_year: year,
             stats_year: year,
@@ -1754,6 +1796,10 @@ impl AppController {
     fn reset_group_transient_state(&mut self, ui: &AppWindow) {
         self.pending_pin_group_id.clear();
         self.audit_entries.clear();
+        self.audit_has_more = false;
+        self.audit_next_before.clear();
+        self.audit_loading_more = false;
+        self.audit_access_level = self.resolve_audit_access_level("");
         self.group_admin_list.clear();
         self.super_admins.clear();
         self.master_member_search.clear();
@@ -1776,6 +1822,11 @@ impl AppController {
         ui.set_super_admin_loading(false);
         ui.set_attachment_busy(false);
         ui.set_audit_category_filter(0);
+        ui.set_audit_loading_more(false);
+        ui.set_audit_mutating(false);
+        ui.set_audit_has_more(false);
+        ui.set_audit_total_count(0);
+        ui.set_audit_sensitive_count(0);
         ui.set_mem_unpaid_months(0);
         ui.set_liquid_save_state(0);
         ui.set_is_loading(false);
@@ -2750,18 +2801,87 @@ impl AppController {
         self.apply_ledger(ui, ledger, roll);
     }
 
-    pub fn refresh_audit_ui(&self, ui: &AppWindow) {
-        let rows: Vec<AuditLogItem> =
-            filter_audit_entries(&self.audit_entries, self.audit_category_filter, &self.audit_search)
-                .into_iter()
-                .map(|r| AuditLogItem {
-                    timestamp: r.timestamp.into(),
-                    aksi: r.aksi.into(),
-                    detail: r.detail.into(),
-                    category: r.category,
-                    badge_label: r.badge_label.into(),
-                })
-                .collect();
+    pub fn resolve_audit_access_level(&self, server_level: &str) -> i32 {
+        match server_level.trim() {
+            "superadmin" => 2,
+            "group_admin" => 1,
+            "member" => 0,
+            _ => {
+                if self.is_effective_admin() && self.client.is_super_admin() {
+                    2
+                } else if self.is_effective_admin() {
+                    1
+                } else {
+                    0
+                }
+            }
+        }
+    }
+
+    pub fn sanitize_audit_category_for_level(level: i32, cat: i32) -> i32 {
+        match level {
+            0 => match cat {
+                0 | 1 | 2 => cat,
+                _ => 0,
+            },
+            1 => match cat {
+                0 | 1 | 2 | 4 => cat,
+                _ => 0,
+            },
+            _ => match cat {
+                0 | 1 | 2 | 3 | 4 => cat,
+                _ => 0,
+            },
+        }
+    }
+
+    pub fn refresh_audit_ui(&mut self, ui: &AppWindow) {
+        let level = if self.audit_entries.is_empty() {
+            self.resolve_audit_access_level("")
+        } else {
+            self.audit_access_level
+        };
+        let effective_cat = Self::sanitize_audit_category_for_level(level, self.audit_category_filter);
+        if effective_cat != self.audit_category_filter {
+            self.audit_category_filter = effective_cat;
+        }
+        let is_member_view = level == 0;
+        let existing_trx_ids: std::collections::HashSet<String> = self
+            .ledger
+            .transaksi
+            .iter()
+            .map(|t| t.id_transaksi.clone())
+            .collect();
+        let summary = compute_audit_summary(&self.audit_entries);
+        let rows: Vec<AuditLogItem> = filter_audit_entries_with_ctx(
+            &self.audit_entries,
+            effective_cat,
+            &self.audit_search,
+            &existing_trx_ids,
+            is_member_view,
+        )
+        .into_iter()
+        .map(|r| AuditLogItem {
+            id_log: r.id_log.into(),
+            timestamp: r.timestamp.into(),
+            aksi: r.aksi.into(),
+            action_code: r.action_code.into(),
+            detail: r.detail.into(),
+            actor: r.actor.into(),
+            category: r.category,
+            tone: r.tone,
+            badge_label: r.badge_label.into(),
+            target_trx_id: r.target_trx_id.into(),
+            can_open_trx: r.can_open_trx,
+            trx_deleted: r.trx_deleted,
+        })
+        .collect();
+        ui.set_audit_access_level(level);
+        ui.set_audit_category_filter(effective_cat);
+        ui.set_audit_has_more(self.audit_has_more);
+        ui.set_audit_loading_more(self.audit_loading_more);
+        ui.set_audit_total_count(summary.total_loaded);
+        ui.set_audit_sensitive_count(summary.sensitive_count);
         ui.set_audit_rows(ModelRc::new(VecModel::from(rows)));
     }
 
@@ -3028,6 +3148,9 @@ impl UiEvent {
             Self::AttachmentPreviewReady { unauthorized, .. }
             | Self::BulkTransactionsDeleted { unauthorized, .. } => *unauthorized,
             Self::AuditLogFetched { res, .. } => res.unauthorized,
+            Self::AuditLogRowDeleted { res, .. } | Self::AuditLogCleared { res, .. } => {
+                res.unauthorized
+            }
             Self::SuperAdminsFetched { res } => res.unauthorized,
             Self::SuperAdminMutated { res } => res.unauthorized,
             Self::GroupAdminListFetched { res } => res.unauthorized,
@@ -3124,6 +3247,8 @@ impl AppController {
                     && trx_id == &self.selected_trx_id
             }
             UiEvent::AuditLogFetched { .. }
+            | UiEvent::AuditLogRowDeleted { .. }
+            | UiEvent::AuditLogCleared { .. }
             | UiEvent::SuperAdminsFetched { .. }
             | UiEvent::SuperAdminMutated { .. }
             | UiEvent::GroupAdminListFetched { .. }
@@ -3936,17 +4061,115 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                 }
             }
         }
-        UiEvent::AuditLogFetched { group_id, res } => {
-            ui.set_audit_loading(false);
+        UiEvent::AuditLogFetched {
+            group_id,
+            append,
+            res,
+        } => {
+            if append {
+                ui.set_audit_loading_more(false);
+            } else {
+                ui.set_audit_loading(false);
+            }
+            let mut c = ctrl.borrow_mut();
+            if c.active_group_id != group_id {
+                return;
+            }
+            if append {
+                c.audit_loading_more = false;
+            }
+            if res.status {
+                let page = res.data.unwrap_or_default();
+                c.audit_access_level = c.resolve_audit_access_level(&page.level);
+                c.audit_has_more = page.has_more;
+                c.audit_next_before = page.next_before;
+                if append {
+                    let mut seen: std::collections::HashSet<(String, String, String, String)> = c
+                        .audit_entries
+                        .iter()
+                        .map(|e| {
+                            (
+                                e.id_log.clone(),
+                                e.timestamp.clone(),
+                                e.aksi.clone(),
+                                e.detail.clone(),
+                            )
+                        })
+                        .collect();
+                    for entry in page.entries {
+                        let key = (
+                            entry.id_log.clone(),
+                            entry.timestamp.clone(),
+                            entry.aksi.clone(),
+                            entry.detail.clone(),
+                        );
+                        if seen.insert(key) {
+                            c.audit_entries.push(entry);
+                        }
+                    }
+                } else {
+                    c.audit_entries = page.entries;
+                }
+                c.refresh_audit_ui(ui);
+            } else {
+                c.push_toast(ui, 3, "Gagal memuat audit log", &res.message, "");
+            }
+        }
+        UiEvent::AuditLogRowDeleted {
+            group_id,
+            id_log,
+            res,
+        } => {
+            ui.set_audit_mutating(false);
             let mut c = ctrl.borrow_mut();
             if c.active_group_id != group_id {
                 return;
             }
             if res.status {
-                c.audit_entries = res.data.unwrap_or_default();
+                c.audit_entries.retain(|e| e.id_log != id_log);
                 c.refresh_audit_ui(ui);
+                c.push_toast(
+                    ui,
+                    5,
+                    "Entri Audit Dihapus",
+                    "Catatan log audit berhasil dihapus.",
+                    "",
+                );
             } else {
-                c.push_toast(ui, 3, "Gagal memuat audit log", &res.message, "");
+                c.push_toast(ui, 3, "Gagal menghapus entri audit", &res.message, "");
+            }
+        }
+        UiEvent::AuditLogCleared {
+            group_id,
+            mode: _,
+            res,
+        } => {
+            ui.set_audit_mutating(false);
+            let should_reload = {
+                let mut c = ctrl.borrow_mut();
+                if c.active_group_id != group_id {
+                    return;
+                }
+                if res.status {
+                    c.audit_entries.clear();
+                    c.audit_has_more = false;
+                    c.audit_next_before.clear();
+                    c.refresh_audit_ui(ui);
+                    c.push_toast(
+                        ui,
+                        5,
+                        "Log Audit Dibersihkan",
+                        &res.message,
+                        "",
+                    );
+                    true
+                } else {
+                    c.push_toast(ui, 3, "Gagal membersihkan log audit", &res.message, "");
+                    false
+                }
+            };
+            if should_reload {
+                spawn_fetch_audit_log(ctrl, ui);
             }
         }
         UiEvent::SuperAdminsFetched { res } => {
@@ -5301,6 +5524,8 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
                 | PendingConfirm::Logout { .. }
                 | PendingConfirm::DeleteGroup { .. }
                 | PendingConfirm::RevokeSuperAdmin { .. }
+                | PendingConfirm::DeleteAuditEntry { .. }
+                | PendingConfirm::ClearAuditLog { .. }
                 | PendingConfirm::DeleteQueueItem { .. }
                 | PendingConfirm::ReplayQueue { .. }
         ) && !c.can_write()
@@ -5410,6 +5635,16 @@ pub fn handle_confirm_accepted(ctrl: &SharedController, ui: &AppWindow) {
         }
         PendingConfirm::DeleteAttachment { trx_id, .. } => {
             spawn_delete_attachment_for(ctrl, ui, trx_id);
+        }
+        PendingConfirm::DeleteAuditEntry {
+            group_id,
+            id_log,
+            label: _,
+        } => {
+            spawn_delete_audit_entry(ctrl, ui, group_id, id_log);
+        }
+        PendingConfirm::ClearAuditLog { group_id, mode } => {
+            spawn_clear_audit_log(ctrl, ui, group_id, mode);
         }
         PendingConfirm::DeleteTransaction { id: del_id, .. } => {
             if !del_id.is_empty() {
@@ -8796,27 +9031,293 @@ pub fn spawn_fetch_audit_log(ctrl: &SharedController, ui: &AppWindow) {
     if ui.get_audit_loading() {
         return;
     }
-    let (gid, is_super, rt, client, tx) = {
-        let c = ctrl.borrow();
+    let (gid, has_access, rt, client, tx) = {
+        let mut c = ctrl.borrow_mut();
+        let gid = c.active_group_id.clone();
+        let snap = c.client.session_snapshot();
+        let has_access = !gid.is_empty()
+            && (c.is_effective_admin()
+                || c.ledger_ready()
+                || snap.unlocked_group_ids.contains(&gid));
+        if has_access {
+            c.audit_has_more = false;
+            c.audit_next_before.clear();
+            c.audit_loading_more = false;
+        }
+        (gid, has_access, c.rt.clone(), c.client.clone(), c.event_sender())
+    };
+    if !has_access {
+        return;
+    }
+    ui.set_audit_loading(true);
+    ui.set_audit_loading_more(false);
+    rt.spawn(async move {
+        if !tx.current(&client) {
+            return;
+        }
+        let res = client.fetch_audit_log_page(&gid, 50, None).await;
+        tx.send(UiEvent::AuditLogFetched {
+            group_id: gid,
+            append: false,
+            res,
+        });
+    });
+}
+
+pub fn spawn_load_more_audit_log(ctrl: &SharedController, ui: &AppWindow) {
+    if ui.get_audit_loading() || ui.get_audit_loading_more() {
+        return;
+    }
+    let (gid, before, rt, client, tx) = {
+        let mut c = ctrl.borrow_mut();
+        if c.active_group_id.is_empty() || !c.audit_has_more || c.audit_next_before.is_empty() {
+            return;
+        }
+        c.audit_loading_more = true;
         (
             c.active_group_id.clone(),
-            c.is_effective_admin() && c.client.is_super_admin(),
+            c.audit_next_before.clone(),
             c.rt.clone(),
             c.client.clone(),
             c.event_sender(),
         )
     };
-    if gid.is_empty() || !is_super {
-        return;
-    }
-    ui.set_audit_loading(true);
+    ui.set_audit_loading_more(true);
     rt.spawn(async move {
         if !tx.current(&client) {
             return;
         }
-        let res = client.fetch_audit_log(&gid).await;
-        tx.send(UiEvent::AuditLogFetched { group_id: gid, res });
+        let res = client.fetch_audit_log_page(&gid, 50, Some(&before)).await;
+        tx.send(UiEvent::AuditLogFetched {
+            group_id: gid,
+            append: true,
+            res,
+        });
     });
+}
+
+pub fn request_delete_audit_entry(
+    ctrl: &SharedController,
+    ui: &AppWindow,
+    id_log: &str,
+    label: &str,
+) {
+    let tid = id_log.trim();
+    if tid.is_empty() || ui.get_audit_mutating() {
+        return;
+    }
+    let gid = {
+        let mut c = ctrl.borrow_mut();
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.active_group_id.is_empty() {
+            c.push_toast(
+                ui,
+                3,
+                "Akses ditolak",
+                "Hanya Super Admin yang dapat menghapus entri log audit.",
+                "",
+            );
+            return;
+        }
+        let gid = c.active_group_id.clone();
+        c.pending_confirm = PendingConfirm::DeleteAuditEntry {
+            group_id: gid.clone(),
+            id_log: tid.to_owned(),
+            label: label.trim().to_owned(),
+        };
+        gid
+    };
+    let clean_label = if label.trim().is_empty() {
+        "Entri Audit"
+    } else {
+        label.trim()
+    };
+    open_confirm_dialog(
+        ui,
+        2,
+        "Hapus Entri Log Audit?",
+        "Tindakan ini permanen dan hanya tersedia untuk Super Admin. Tahan tombol untuk mengonfirmasi.",
+        &format!("{clean_label} · Grup {gid}"),
+        "Tahan untuk Hapus",
+    );
+}
+
+pub fn request_clear_audit_log(ctrl: &SharedController, ui: &AppWindow, mode: &str) {
+    let clean_mode = match mode.trim() {
+        "older_than_30d" => "older_than_30d",
+        "all" => "all",
+        _ => return,
+    };
+    if ui.get_audit_mutating() {
+        return;
+    }
+    let gid = {
+        let mut c = ctrl.borrow_mut();
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.active_group_id.is_empty() {
+            c.push_toast(
+                ui,
+                3,
+                "Akses ditolak",
+                "Hanya Super Admin yang dapat membersihkan log audit.",
+                "",
+            );
+            return;
+        }
+        let gid = c.active_group_id.clone();
+        c.pending_confirm = PendingConfirm::ClearAuditLog {
+            group_id: gid.clone(),
+            mode: clean_mode.to_owned(),
+        };
+        gid
+    };
+    let scope_msg = if clean_mode == "all" {
+        "Semua entri log audit grup ini akan dihapus permanen. 1 catatan BERSIHKAN_AUDIT tetap tercatat demi transparansi."
+    } else {
+        "Entri log audit lebih dari 30 hari akan dihapus permanen. 1 catatan BERSIHKAN_AUDIT tetap tercatat demi transparansi."
+    };
+    let detail = if clean_mode == "all" {
+        format!("Cakupan: Semua entri · Grup {gid}")
+    } else {
+        format!("Cakupan: Lebih dari 30 hari · Grup {gid}")
+    };
+    open_confirm_dialog(
+        ui,
+        2,
+        "Bersihkan Log Audit?",
+        scope_msg,
+        &detail,
+        "Tahan untuk Bersihkan",
+    );
+}
+
+fn spawn_delete_audit_entry(
+    ctrl: &SharedController,
+    ui: &AppWindow,
+    group_id: String,
+    id_log: String,
+) {
+    if ui.get_audit_mutating() {
+        return;
+    }
+    let (rt, client, tx) = {
+        let c = ctrl.borrow();
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.active_group_id != group_id {
+            return;
+        }
+        (c.rt.clone(), c.client.clone(), c.event_sender())
+    };
+    ui.set_audit_mutating(true);
+    rt.spawn(async move {
+        if !tx.current(&client) {
+            return;
+        }
+        let res = client.delete_audit_log_entry(&group_id, &id_log).await;
+        tx.send(UiEvent::AuditLogRowDeleted {
+            group_id,
+            id_log,
+            res,
+        });
+    });
+}
+
+fn spawn_clear_audit_log(
+    ctrl: &SharedController,
+    ui: &AppWindow,
+    group_id: String,
+    mode: String,
+) {
+    if ui.get_audit_mutating() {
+        return;
+    }
+    let (rt, client, tx) = {
+        let c = ctrl.borrow();
+        if !c.is_effective_admin() || !c.client.is_super_admin() || c.active_group_id != group_id {
+            return;
+        }
+        (c.rt.clone(), c.client.clone(), c.event_sender())
+    };
+    ui.set_audit_mutating(true);
+    rt.spawn(async move {
+        if !tx.current(&client) {
+            return;
+        }
+        let res = client.clear_audit_log(&group_id, &mode).await;
+        tx.send(UiEvent::AuditLogCleared {
+            group_id,
+            mode,
+            res,
+        });
+    });
+}
+
+pub fn handle_audit_open_transaction(ctrl: &SharedController, ui: &AppWindow, trx_id: &str) {
+    let tid = trx_id.trim();
+    if tid.is_empty() {
+        return;
+    }
+    let found = ctrl
+        .borrow()
+        .ledger
+        .transaksi
+        .iter()
+        .any(|t| t.id_transaksi == tid);
+    if !found {
+        ctrl.borrow_mut().push_toast(
+            ui,
+            2,
+            "Transaksi tidak tersedia",
+            "Transaksi mungkin sudah dihapus atau belum termuat di buku kas.",
+            "",
+        );
+        return;
+    }
+    ui.set_inspector_open(true);
+    ui.set_inspector_mode("receipt".into());
+    ctrl.borrow_mut().populate_receipt_inspector(ui, tid);
+}
+
+pub fn handle_export_audit_csv(ctrl: &SharedController, ui: &AppWindow) {
+    let (csv, group_name, count) = {
+        let c = ctrl.borrow();
+        let level = if c.audit_entries.is_empty() {
+            c.resolve_audit_access_level("")
+        } else {
+            c.audit_access_level
+        };
+        let effective_cat = AppController::sanitize_audit_category_for_level(level, c.audit_category_filter);
+        let filtered =
+            filter_audit_raw_entries(&c.audit_entries, effective_cat, &c.audit_search);
+        let csv = export_audit_csv(&c.active_group_name, &filtered);
+        (csv, c.active_group_name.clone(), filtered.len())
+    };
+    if count == 0 {
+        ctrl.borrow_mut().push_toast(
+            ui,
+            2,
+            "Belum ada data",
+            "Tidak ada entri aktivitas yang cocok untuk diekspor.",
+            "",
+        );
+        return;
+    }
+    let name = format!(
+        "AuditLog_{}_{}.csv",
+        sanitize_file_tag(&group_name),
+        Utc::now().format("%Y%m%d")
+    );
+    match save_text_dialog(&name, "CSV", "csv", &csv) {
+        Ok(Some(path)) => {
+            ui.set_export_audit_csv_done_nonce(
+                ui.get_export_audit_csv_done_nonce().wrapping_add(1),
+            );
+            ctrl.borrow_mut()
+                .push_file_toast(ui, "CSV audit tersimpan", path);
+        }
+        Ok(None) => {}
+        Err(e) => {
+            ctrl.borrow_mut()
+                .push_toast(ui, 3, "Ekspor gagal", &e, "");
+        }
+    }
 }
 
 // ── Phase 3B: Settings, Auto-Backup, Snapshot & Update Handlers ──────────────

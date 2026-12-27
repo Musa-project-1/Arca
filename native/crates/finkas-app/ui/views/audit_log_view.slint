@@ -1,49 +1,81 @@
 import { Theme } from "../tokens.slint";
 import { Icon } from "../icons.slint";
-import { FinkasInput, KineticCard, SlidingPillBar } from "../motion.slint";
+import { DownloadActionChip, FinkasInput, KineticCard, SlidingPillBar } from "../motion.slint";
 import { AuditLogItem } from "types.slint";
 
 export component AuditLogView inherits VerticalLayout {
     in property <bool> cascade-entered: true;
     in property <bool> is-desktop: true;
     in property <bool> is-super-admin: false;
+    in property <bool> has-group-access: true;
+    in property <int> audit-access-level: 0; // 0=member, 1=group_admin, 2=superadmin
     in property <bool> is-loading: false;
+    in property <bool> is-loading-more: false;
+    in property <bool> is-mutating: false;
+    in property <bool> has-more: false;
+    in property <int> total-count: 0;
+    in property <int> sensitive-count: 0;
+    in property <int> export-csv-done-nonce: 0;
     in property <string> active-group-name: "";
-    in-out property <int> category-filter: 0; // 0=Semua, 1=Transaksi, 2=Data Master, 3=Keamanan & Akses, 4=Grup & Backup
+    in-out property <int> category-filter: 0; // 0=Semua, 1=Transaksi, 2=Data Master/Aturan Kas, 3=Keamanan & Akses, 4=Grup & Backup
     in-out property <string> search-query: "";
     in property <[AuditLogItem]> rows: [];
 
     callback refresh-audit();
+    callback load-more-audit();
+    callback export-csv();
+    callback open-trx(string);
     callback category-changed(int);
     callback search-changed(string);
+    callback delete-audit-row(string, string);
+    callback clear-audit-log(string);
+
+    property <bool> clear-bar-open: false;
+
+    property <int> eff-level: root.audit-access-level >= 0 && root.audit-access-level <= 2
+        ? root.audit-access-level
+        : (root.is-super-admin ? 2 : 0);
+
+    changed eff-level => {
+        if (root.eff-level != 2) {
+            root.clear-bar-open = false;
+        }
+    }
+
+    property <int> pill-index: root.eff-level == 1 && root.category-filter == 4
+        ? 3
+        : (root.eff-level == 0 && root.category-filter > 2 ? 0 : root.category-filter);
 
     spacing: 16px;
     alignment: start;
 
-    if !root.is-super-admin : KineticCard {
+    if !root.has-group-access : KineticCard {
         entered: root.cascade-entered;
         stagger-index: 0;
         VerticalLayout {
             padding: root.is-desktop ? 36px : 24px;
             spacing: 12px;
             alignment: center;
-            Rectangle {
-                x: (parent.width - self.width) / 2;
-                width: 52px;
-                height: 52px;
-                border-radius: 14px;
-                background: Theme.warning-bg;
-                border-width: 0px;
-                Icon {
-                    x: 14px;
-                    y: 14px;
-                    name: "crown";
-                    size: 24px;
-                    tint: Theme.warning;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 52px;
+                    height: 52px;
+                    border-radius: 14px;
+                    background: Theme.surface-2;
+                    border-width: 1px;
+                    border-color: Theme.border.with-alpha(0.6);
+                    Icon {
+                        x: 14px;
+                        y: 14px;
+                        name: "shield";
+                        size: 24px;
+                        tint: Theme.text-muted;
+                    }
                 }
             }
             Text {
-                text: "Khusus Super Admin";
+                text: "Belum Ada Grup Aktif";
                 font-family: Theme.font-display;
                 font-size: 17px;
                 font-weight: 700;
@@ -52,7 +84,7 @@ export component AuditLogView inherits VerticalLayout {
                 horizontal-alignment: center;
             }
             Text {
-                text: "Jejak audit mencatat seluruh aktivitas transaksi, perubahan data master, akses keamanan, dan pemulihan snapshot. Hanya Super Admin yang dapat melihat panel ini.";
+                text: "Pilih grup dan buka akses terlebih dahulu untuk melihat jejak transparansi kas.";
                 font-size: 12.5px;
                 color: Theme.text-muted;
                 horizontal-alignment: center;
@@ -61,7 +93,7 @@ export component AuditLogView inherits VerticalLayout {
         }
     }
 
-    if root.is-super-admin : VerticalLayout {
+    if root.has-group-access : VerticalLayout {
         spacing: 16px;
 
         KineticCard {
@@ -75,43 +107,143 @@ export component AuditLogView inherits VerticalLayout {
                     spacing: 10px;
                     VerticalLayout {
                         horizontal-stretch: 1;
-                        spacing: 3px;
-                        Text {
-                            text: "Log Audit — " + root.active-group-name;
-                            font-family: Theme.font-display;
-                            font-size: 18px;
-                            font-weight: 700;
-                            letter-spacing: -0.3px;
-                            color: Theme.text-main;
-                            overflow: elide;
+                        min-width: 0px;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Text {
+                                text: (root.eff-level == 2 ? "Log Audit — " : "Aktivitas Kas — ") + root.active-group-name;
+                                font-family: Theme.font-display;
+                                font-size: 18px;
+                                font-weight: 700;
+                                letter-spacing: -0.3px;
+                                color: Theme.text-main;
+                                overflow: elide;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                horizontal-stretch: 0;
+                                y: 2px;
+                                height: 22px;
+                                border-radius: Theme.r-pill;
+                                background: root.eff-level == 2 ? Theme.warning-bg
+                                    : root.eff-level == 1 ? Theme.accent-tint
+                                    : Theme.income-bg;
+                                HorizontalLayout {
+                                    padding-left: 9px;
+                                    padding-right: 9px;
+                                    spacing: 4px;
+                                    alignment: center;
+                                    Icon {
+                                        y: 5px;
+                                        name: root.eff-level == 2 ? "crown" : "shield";
+                                        size: 12px;
+                                        tint: root.eff-level == 2 ? Theme.warning
+                                            : root.eff-level == 1 ? Theme.accent-strong
+                                            : Theme.income-strong;
+                                    }
+                                    Text {
+                                        text: root.eff-level == 2 ? "Super Admin"
+                                            : root.eff-level == 1 ? "Bendahara"
+                                            : "Transparansi";
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        color: root.eff-level == 2 ? Theme.warning
+                                            : root.eff-level == 1 ? Theme.accent-strong
+                                            : Theme.income-strong;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
                         }
                         Text {
-                            text: root.rows.length + " entri ditampilkan · Waktu tercatat dalam zona WIB";
+                            text: root.eff-level == 2
+                                ? "Jejak lengkap transaksi, master, backup & keamanan akses (WIB)"
+                                : root.eff-level == 1
+                                    ? "Jejak perubahan transaksi, data master & backup grup (WIB)"
+                                    : "Catatan terbuka perubahan kas & aturan iuran grup (WIB)";
                             font-size: 12px;
                             color: Theme.text-muted;
+                            overflow: elide;
                         }
                     }
 
                     FinkasInput {
                         horizontal-stretch: 0;
-                        width: 232px;
+                        width: 224px;
                         input-height: 34px;
                         leading-icon: "search";
                         clearable: true;
-                        placeholder-text: "Cari aksi atau detail...";
+                        placeholder-text: "Cari aksi, pelaku, detail...";
                         text <=> root.search-query;
                         edited(t) => { root.search-changed(t); }
                     }
 
-                    Rectangle {
+                    DownloadActionChip {
+                        horizontal-stretch: 0;
+                        label: "Ekspor CSV";
+                        done-label: "Tersimpan";
+                        icon-name: "download";
+                        chip-height: 34px;
+                        corner-radius: 10px;
+                        idle-bg: Theme.surface-2;
+                        hover-bg: Theme.surface-3;
+                        icon-tint: Theme.text-main;
+                        manual-confirm: true;
+                        done-nonce: root.export-csv-done-nonce;
+                        chip-enabled: root.rows.length > 0 && !root.is-loading;
+                        clicked => { root.export-csv(); }
+                    }
+
+                    if root.eff-level == 2 : Rectangle {
                         horizontal-stretch: 0;
                         height: 34px;
+                        min-width: clr-btn-hl.preferred-width;
+                        preferred-width: clr-btn-hl.preferred-width;
+                        border-radius: 10px;
+                        background: root.clear-bar-open
+                            ? Theme.danger-bg
+                            : (clr-btn-ta.has-hover && !root.is-loading && !root.is-mutating && root.total-count > 0
+                                ? Theme.danger-bg
+                                : Theme.surface-2);
+                        border-width: 1px;
+                        border-color: root.clear-bar-open
+                            ? Theme.danger.with-alpha(0.45)
+                            : Theme.danger.with-alpha(0.22);
+                        opacity: (root.is-loading || root.is-mutating || root.total-count == 0) ? 0.5 : 1.0;
+                        animate background { duration: Theme.t-fast; }
+                        clr-btn-hl := HorizontalLayout {
+                            padding-left: 11px;
+                            padding-right: 11px;
+                            spacing: 6px;
+                            Icon { y: 10px; name: "trash"; size: 13px; tint: Theme.danger; }
+                            Text {
+                                text: "Bersihkan";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.danger;
+                                vertical-alignment: center;
+                            }
+                        }
+                        clr-btn-ta := TouchArea {
+                            enabled: !root.is-loading && !root.is-mutating && root.total-count > 0;
+                            mouse-cursor: self.enabled ? pointer : default;
+                            clicked => { root.clear-bar-open = !root.clear-bar-open; }
+                        }
+                    }
+
+                    refresh-btn := Rectangle {
+                        horizontal-stretch: 0;
+                        height: 34px;
+                        min-width: refresh-hl.preferred-width;
+                        preferred-width: refresh-hl.preferred-width;
                         border-radius: 10px;
                         background: r-ta.has-hover && !root.is-loading ? Theme.surface-3 : Theme.surface-2;
                         border-width: 0px;
                         opacity: root.is-loading ? 0.55 : 1.0;
                         animate background { duration: Theme.t-fast; }
-                        HorizontalLayout {
+                        refresh-hl := HorizontalLayout {
                             padding-left: 12px; padding-right: 12px; spacing: 6px;
                             Icon { y: 10px; name: "sync"; size: 14px; tint: Theme.text-main; }
                             Text {
@@ -137,18 +269,79 @@ export component AuditLogView inherits VerticalLayout {
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 2px;
-                            Text {
-                                text: "Log Audit";
-                                font-family: Theme.font-display;
-                                font-size: 15px;
-                                font-weight: 700;
-                                letter-spacing: -0.2px;
-                                color: Theme.text-main;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    text: root.eff-level == 2 ? "Log Audit" : "Aktivitas Kas";
+                                    font-family: Theme.font-display;
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    letter-spacing: -0.2px;
+                                    color: Theme.text-main;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: 19px;
+                                    border-radius: Theme.r-pill;
+                                    background: root.eff-level == 2 ? Theme.warning-bg
+                                        : root.eff-level == 1 ? Theme.accent-tint
+                                        : Theme.income-bg;
+                                    HorizontalLayout {
+                                        padding-left: 7px;
+                                        padding-right: 7px;
+                                        Text {
+                                            text: root.eff-level == 2 ? "Super Admin"
+                                                : root.eff-level == 1 ? "Bendahara"
+                                                : "Transparansi";
+                                            font-size: 9.5px;
+                                            font-weight: 700;
+                                            color: root.eff-level == 2 ? Theme.warning
+                                                : root.eff-level == 1 ? Theme.accent-strong
+                                                : Theme.income-strong;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
                             Text {
                                 text: root.rows.length + " entri · zona WIB";
                                 font-size: 11px;
                                 color: Theme.text-muted;
+                            }
+                        }
+                        DownloadActionChip {
+                            horizontal-stretch: 0;
+                            compact: true;
+                            label: "";
+                            done-label: "";
+                            icon-name: "download";
+                            chip-height: 34px;
+                            corner-radius: 10px;
+                            idle-bg: Theme.surface-2;
+                            hover-bg: Theme.surface-3;
+                            icon-tint: Theme.text-main;
+                            manual-confirm: true;
+                            done-nonce: root.export-csv-done-nonce;
+                            chip-enabled: root.rows.length > 0 && !root.is-loading;
+                            clicked => { root.export-csv(); }
+                        }
+                        if root.eff-level == 2 : Rectangle {
+                            horizontal-stretch: 0;
+                            height: 34px;
+                            width: 34px;
+                            border-radius: 10px;
+                            background: (root.clear-bar-open || (mc-ta.has-hover && mc-ta.enabled)) ? Theme.danger-bg : Theme.surface-2;
+                            border-width: 1px;
+                            border-color: root.clear-bar-open ? Theme.danger.with-alpha(0.45) : Theme.danger.with-alpha(0.22);
+                            opacity: (root.is-loading || root.is-mutating || root.total-count == 0) ? 0.5 : 1.0;
+                            animate background { duration: Theme.t-fast; }
+                            Icon { x: 10px; y: 10px; name: "trash"; size: 14px; tint: Theme.danger; }
+                            mc-ta := TouchArea {
+                                enabled: !root.is-loading && !root.is-mutating && root.total-count > 0;
+                                mouse-cursor: self.enabled ? pointer : default;
+                                clicked => { root.clear-bar-open = !root.clear-bar-open; }
                             }
                         }
                         Rectangle {
@@ -171,14 +364,361 @@ export component AuditLogView inherits VerticalLayout {
                         input-height: 36px;
                         leading-icon: "search";
                         clearable: true;
-                        placeholder-text: "Cari aksi atau detail...";
+                        placeholder-text: "Cari aksi, pelaku, detail...";
                         text <=> root.search-query;
                         edited(t) => { root.search-changed(t); }
                     }
                 }
 
-                SlidingPillBar {
-                    active-index <=> root.category-filter;
+                // Compact summary strip
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        height: 26px;
+                        min-width: sum1-hl.preferred-width;
+                        preferred-width: sum1-hl.preferred-width;
+                        border-radius: 8px;
+                        background: Theme.surface-2.with-alpha(0.75);
+                        sum1-hl := HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 5px;
+                            Text {
+                                text: "Total:";
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.total-count + " entri";
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text-main;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        height: 26px;
+                        min-width: sum2-hl.preferred-width;
+                        preferred-width: sum2-hl.preferred-width;
+                        border-radius: 8px;
+                        background: root.sensitive-count > 0 ? Theme.warning-bg : Theme.surface-2.with-alpha(0.75);
+                        sum2-hl := HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 5px;
+                            Text {
+                                text: "Koreksi/Hapus:";
+                                font-size: 11px;
+                                color: root.sensitive-count > 0 ? Theme.warning : Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: root.sensitive-count;
+                                font-family: Theme.font-mono;
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: root.sensitive-count > 0 ? Theme.warning : Theme.text-main;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        height: 26px;
+                        min-width: sum3-hl.preferred-width;
+                        preferred-width: sum3-hl.preferred-width;
+                        border-radius: 8px;
+                        background: Theme.surface-2.with-alpha(0.75);
+                        sum3-hl := HorizontalLayout {
+                            padding-left: 10px; padding-right: 10px; spacing: 4px;
+                            Text {
+                                text: "Zona WIB";
+                                font-family: Theme.font-mono;
+                                font-size: 10.5px;
+                                font-weight: 600;
+                                color: Theme.text-faint;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                // Super Admin inline cleanup strip
+                if root.eff-level == 2 && root.clear-bar-open : Rectangle {
+                    border-radius: 12px;
+                    background: Theme.danger-bg;
+                    border-width: 1px;
+                    border-color: Theme.danger.with-alpha(0.35);
+
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+
+                        if root.is-desktop : HorizontalLayout {
+                            spacing: 12px;
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 10px;
+                                Rectangle {
+                                    width: 32px;
+                                    height: 32px;
+                                    y: 2px;
+                                    border-radius: 9px;
+                                    background: Theme.danger.with-alpha(0.14);
+                                    Icon { x: 9px; y: 9px; name: "trash"; size: 14px; tint: Theme.danger; }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    alignment: center;
+                                    Text {
+                                        text: "Bersihkan Log Audit";
+                                        font-size: 12.5px;
+                                        font-weight: 700;
+                                        color: Theme.danger;
+                                    }
+                                    Text {
+                                        text: "1 catatan BERSIHKAN_AUDIT tetap dicatat demi transparansi.";
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                horizontal-stretch: 0;
+                                spacing: 8px;
+                                alignment: end;
+                                Rectangle {
+                                    height: 30px;
+                                    min-width: cb30-hl.preferred-width;
+                                    preferred-width: cb30-hl.preferred-width;
+                                    border-radius: 8px;
+                                    background: cb30-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                    border-width: 1px;
+                                    border-color: Theme.danger.with-alpha(0.3);
+                                    opacity: root.is-mutating ? 0.5 : 1.0;
+                                    animate background { duration: Theme.t-fast; }
+                                    cb30-hl := HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: "> 30 Hari";
+                                            font-size: 11.5px;
+                                            font-weight: 600;
+                                            color: Theme.danger;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    cb30-ta := TouchArea {
+                                        enabled: !root.is-mutating;
+                                        mouse-cursor: self.enabled ? pointer : default;
+                                        clicked => {
+                                            root.clear-bar-open = false;
+                                            root.clear-audit-log("older_than_30d");
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 30px;
+                                    min-width: cball-hl.preferred-width;
+                                    preferred-width: cball-hl.preferred-width;
+                                    border-radius: 8px;
+                                    background: cball-ta.has-hover ? Theme.danger.darker(0.1) : Theme.danger;
+                                    opacity: root.is-mutating ? 0.5 : 1.0;
+                                    animate background { duration: Theme.t-fast; }
+                                    cball-hl := HorizontalLayout {
+                                        padding-left: 11px; padding-right: 11px;
+                                        Text {
+                                            text: "Semua Log";
+                                            font-size: 11.5px;
+                                            font-weight: 700;
+                                            color: white;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    cball-ta := TouchArea {
+                                        enabled: !root.is-mutating;
+                                        mouse-cursor: self.enabled ? pointer : default;
+                                        clicked => {
+                                            root.clear-bar-open = false;
+                                            root.clear-audit-log("all");
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 30px;
+                                    min-width: cbc-hl.preferred-width;
+                                    preferred-width: cbc-hl.preferred-width;
+                                    border-radius: 8px;
+                                    background: cbc-ta.has-hover ? Theme.surface-3.with-alpha(0.7) : transparent;
+                                    animate background { duration: Theme.t-fast; }
+                                    cbc-hl := HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: "Batal";
+                                            font-size: 11.5px;
+                                            font-weight: 600;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    cbc-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.clear-bar-open = false; }
+                                    }
+                                }
+                            }
+                        }
+
+                        if !root.is-desktop : VerticalLayout {
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Icon { y: 2px; name: "trash"; size: 14px; tint: Theme.danger; }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: "Bersihkan Log Audit";
+                                        font-size: 12px;
+                                        font-weight: 700;
+                                        color: Theme.danger;
+                                    }
+                                    Text {
+                                        text: "1 catatan BERSIHKAN_AUDIT tetap dicatat demi transparansi.";
+                                        font-size: 10.5px;
+                                        color: Theme.text-muted;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Rectangle {
+                                    height: 30px;
+                                    min-width: mcb30-hl.preferred-width;
+                                    preferred-width: mcb30-hl.preferred-width;
+                                    border-radius: 8px;
+                                    background: mcb30-ta.has-hover ? Theme.surface-3 : Theme.surface;
+                                    border-width: 1px;
+                                    border-color: Theme.danger.with-alpha(0.3);
+                                    opacity: root.is-mutating ? 0.5 : 1.0;
+                                    mcb30-hl := HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: "> 30 Hari";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.danger;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    mcb30-ta := TouchArea {
+                                        enabled: !root.is-mutating;
+                                        mouse-cursor: self.enabled ? pointer : default;
+                                        clicked => {
+                                            root.clear-bar-open = false;
+                                            root.clear-audit-log("older_than_30d");
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 30px;
+                                    min-width: mcball-hl.preferred-width;
+                                    preferred-width: mcball-hl.preferred-width;
+                                    border-radius: 8px;
+                                    background: mcball-ta.has-hover ? Theme.danger.darker(0.1) : Theme.danger;
+                                    opacity: root.is-mutating ? 0.5 : 1.0;
+                                    mcball-hl := HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: "Semua Log";
+                                            font-size: 11px;
+                                            font-weight: 700;
+                                            color: white;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    mcball-ta := TouchArea {
+                                        enabled: !root.is-mutating;
+                                        mouse-cursor: self.enabled ? pointer : default;
+                                        clicked => {
+                                            root.clear-bar-open = false;
+                                            root.clear-audit-log("all");
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 30px;
+                                    min-width: mcbc-hl.preferred-width;
+                                    preferred-width: mcbc-hl.preferred-width;
+                                    border-radius: 8px;
+                                    background: mcbc-ta.has-hover ? Theme.surface-3.with-alpha(0.7) : transparent;
+                                    mcbc-hl := HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px;
+                                        Text {
+                                            text: "Batal";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                    mcbc-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.clear-bar-open = false; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Adaptive category filter bar
+                if root.eff-level == 0 : SlidingPillBar {
+                    active-index: root.pill-index;
+                    item-min-width: root.is-desktop ? 104px : 72px;
+                    bar-height: 34px;
+                    items: root.is-desktop ? [
+                        { label: "Semua", icon: "" },
+                        { label: "Transaksi", icon: "history" },
+                        { label: "Aturan Kas", icon: "users" },
+                    ] : [
+                        { label: "Semua", icon: "" },
+                        { label: "Transaksi", icon: "" },
+                        { label: "Aturan Kas", icon: "" },
+                    ];
+                    selected(idx) => { root.category-changed(idx); }
+                }
+
+                if root.eff-level == 1 : SlidingPillBar {
+                    active-index: root.pill-index;
+                    item-min-width: root.is-desktop ? 104px : 64px;
+                    bar-height: 34px;
+                    items: root.is-desktop ? [
+                        { label: "Semua", icon: "" },
+                        { label: "Transaksi", icon: "history" },
+                        { label: "Data Master", icon: "users" },
+                        { label: "Grup & Backup", icon: "cloud" },
+                    ] : [
+                        { label: "Semua", icon: "" },
+                        { label: "Trx", icon: "" },
+                        { label: "Master", icon: "" },
+                        { label: "Grup", icon: "" },
+                    ];
+                    selected(idx) => {
+                        root.category-changed(idx == 3 ? 4 : idx);
+                    }
+                }
+
+                if root.eff-level == 2 : SlidingPillBar {
+                    active-index: root.pill-index;
                     item-min-width: root.is-desktop ? 96px : 54px;
                     bar-height: 34px;
                     items: root.is-desktop ? [
@@ -215,8 +755,8 @@ export component AuditLogView inherits VerticalLayout {
                         padding-right: 20px;
                         spacing: 12px;
                         Text {
-                            width: 132px;
-                            text: "KATEGORI";
+                            width: 158px;
+                            text: "AKSI";
                             font-family: Theme.font-mono;
                             font-size: 10.5px;
                             font-weight: 600;
@@ -226,7 +766,7 @@ export component AuditLogView inherits VerticalLayout {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: "AKTIVITAS & DETAIL";
+                            text: "DETAIL & PELAKU";
                             font-family: Theme.font-mono;
                             font-size: 10.5px;
                             font-weight: 600;
@@ -235,7 +775,7 @@ export component AuditLogView inherits VerticalLayout {
                             vertical-alignment: center;
                         }
                         Text {
-                            width: 138px;
+                            width: 146px;
                             text: "WAKTU (WIB)";
                             font-family: Theme.font-mono;
                             font-size: 10.5px;
@@ -271,7 +811,7 @@ export component AuditLogView inherits VerticalLayout {
                         }
                     }
                     Text {
-                        text: root.is-loading ? "Memuat catatan audit..." : "Tidak ada entri log audit yang cocok";
+                        text: root.is-loading ? "Memuat jejak aktivitas..." : "Tidak ada entri aktivitas yang cocok";
                         font-family: Theme.font-display;
                         font-size: 14.5px;
                         font-weight: 700;
@@ -281,7 +821,7 @@ export component AuditLogView inherits VerticalLayout {
                     }
                     Text {
                         text: root.is-loading
-                            ? "Sedang mengambil riwayat aktivitas keamanan dari server."
+                            ? "Sedang mengambil catatan transparansi kas dari server."
                             : "Ubah filter kategori atau muat ulang untuk memeriksa catatan terbaru.";
                         font-size: 12px;
                         color: Theme.text-muted;
@@ -292,12 +832,14 @@ export component AuditLogView inherits VerticalLayout {
                         alignment: center;
                         Rectangle {
                             height: 32px;
+                            min-width: empty-rf-hl.preferred-width;
+                            preferred-width: empty-rf-hl.preferred-width;
                             border-radius: 8px;
                             background: au-rf.has-hover ? Theme.surface-3 : Theme.surface-2;
                             border-width: 1px;
                             border-color: Theme.border.with-alpha(0.6);
                             animate background { duration: Theme.t-fast; }
-                            HorizontalLayout {
+                            empty-rf-hl := HorizontalLayout {
                                 padding-left: 12px;
                                 padding-right: 12px;
                                 spacing: 6px;
@@ -320,7 +862,7 @@ export component AuditLogView inherits VerticalLayout {
                 }
 
                 for row in root.rows : Rectangle {
-                    background: row-ta.has-hover ? Theme.surface-2.with-alpha(0.5) : transparent;
+                    background: row-ta.has-hover ? (row.can-open-trx ? Theme.accent-tint.with-alpha(0.35) : Theme.surface-2.with-alpha(0.5)) : transparent;
                     animate background { duration: Theme.t-fast; }
 
                     Rectangle {
@@ -330,61 +872,283 @@ export component AuditLogView inherits VerticalLayout {
                         background: Theme.border.with-alpha(0.45);
                     }
 
-                    row-ta := TouchArea { /* hover tint only */ }
+                    row-ta := TouchArea {
+                        enabled: true;
+                        mouse-cursor: row.can-open-trx ? pointer : default;
+                        clicked => {
+                            if (row.can-open-trx) {
+                                root.open-trx(row.target-trx-id);
+                            }
+                        }
+                    }
 
                     VerticalLayout {
                         padding: 0px;
                         spacing: 0px;
 
                         if root.is-desktop : HorizontalLayout {
-                        padding-left: 20px;
-                        padding-right: 20px;
-                        padding-top: 12px;
-                        padding-bottom: 12px;
-                        spacing: 12px;
+                            padding-left: 20px;
+                            padding-right: 20px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 12px;
 
-                        // Fixed 132px Category Badge column
-                        HorizontalLayout {
-                            width: 132px;
-                            alignment: start;
-                            Rectangle {
-                                y: 1px;
-                                horizontal-stretch: 0;
-                                height: 22px;
-                                border-radius: Theme.r-pill;
-                                background: row.category == 1 ? Theme.income-bg
-                                    : row.category == 2 ? Theme.accent-tint
-                                    : row.category == 3 ? Theme.warning-bg
-                                    : (Theme.dark-mode ? rgba(167, 139, 250, 0.16) : rgba(124, 58, 237, 0.11));
+                            // Semantic tone-colored Action Pill + Category caption
+                            VerticalLayout {
+                                width: 158px;
+                                spacing: 3px;
+                                alignment: center;
                                 HorizontalLayout {
-                                    padding-left: 9px;
-                                    padding-right: 9px;
-                                    Text {
-                                        text: row.badge-label;
-                                        font-size: 10.5px;
-                                        font-weight: 700;
-                                        color: row.category == 1 ? Theme.income-strong
-                                            : row.category == 2 ? Theme.accent-strong
-                                            : row.category == 3 ? Theme.warning
-                                            : (Theme.dark-mode ? #C4B5FD : #6D28D9);
-                                        vertical-alignment: center;
-                                        overflow: elide;
+                                    alignment: start;
+                                    Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 22px;
+                                        min-width: act-pill-hl.preferred-width;
+                                        preferred-width: act-pill-hl.preferred-width;
+                                        border-radius: Theme.r-pill;
+                                        background: row.tone == 1 ? Theme.income-bg
+                                            : row.tone == 2 ? Theme.warning-bg
+                                            : row.tone == 3 ? Theme.danger-bg
+                                            : Theme.surface-2;
+                                        act-pill-hl := HorizontalLayout {
+                                            padding-left: 9px;
+                                            padding-right: 9px;
+                                            Text {
+                                                text: row.aksi;
+                                                font-size: 10.5px;
+                                                font-weight: 700;
+                                                color: row.tone == 1 ? Theme.income-strong
+                                                    : row.tone == 2 ? Theme.warning
+                                                    : row.tone == 3 ? Theme.danger
+                                                    : Theme.text-muted;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: row.badge-label;
+                                    font-size: 10px;
+                                    font-weight: 500;
+                                    color: Theme.text-faint;
+                                    overflow: elide;
+                                }
+                            }
+
+                            // Detail & Actor column
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 4px;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    alignment: start;
+                                    if row.actor != "" && !Theme.privacy-mode : Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 19px;
+                                        min-width: actor-hl.preferred-width;
+                                        preferred-width: actor-hl.preferred-width;
+                                        border-radius: Theme.r-pill;
+                                        background: Theme.surface-2;
+                                        border-width: 1px;
+                                        border-color: Theme.border.with-alpha(0.5);
+                                        actor-hl := HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: row.actor;
+                                                font-size: 10px;
+                                                font-weight: 600;
+                                                color: Theme.text-main;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    if row.trx-deleted : Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 19px;
+                                        min-width: del-hl.preferred-width;
+                                        preferred-width: del-hl.preferred-width;
+                                        border-radius: Theme.r-pill;
+                                        background: Theme.surface-2;
+                                        del-hl := HorizontalLayout {
+                                            padding-left: 7px;
+                                            padding-right: 7px;
+                                            Text {
+                                                text: "Sudah dihapus";
+                                                font-size: 10px;
+                                                font-weight: 500;
+                                                color: Theme.text-faint;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                                if row.detail != "" : Text {
+                                    text: Theme.privacy-mode ? "Detail disembunyikan (Mode Privasi)" : row.detail;
+                                    font-size: 12px;
+                                    color: Theme.text-main.with-alpha(0.88);
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            // Right Timestamp + Receipt link + Super Admin delete column
+                            VerticalLayout {
+                                width: 146px;
+                                spacing: 4px;
+                                alignment: center;
+                                Text {
+                                    text: row.timestamp;
+                                    font-family: Theme.font-mono;
+                                    font-size: 11px;
+                                    color: Theme.text-faint;
+                                    horizontal-alignment: right;
+                                }
+                                if row.can-open-trx || (root.eff-level == 2 && row.id-log != "") : HorizontalLayout {
+                                    alignment: end;
+                                    spacing: 6px;
+                                    if row.can-open-trx : Rectangle {
+                                        horizontal-stretch: 0;
+                                        height: 22px;
+                                        min-width: struk-hl.preferred-width;
+                                        preferred-width: struk-hl.preferred-width;
+                                        border-radius: 7px;
+                                        background: Theme.accent-tint;
+                                        struk-hl := HorizontalLayout {
+                                            padding-left: 8px;
+                                            padding-right: 8px;
+                                            spacing: 4px;
+                                            Text {
+                                                text: "Lihat Struk";
+                                                font-size: 10.5px;
+                                                font-weight: 700;
+                                                color: Theme.accent-strong;
+                                                vertical-alignment: center;
+                                            }
+                                            Icon {
+                                                y: 6px;
+                                                name: "chevron-right";
+                                                size: 11px;
+                                                tint: Theme.accent-strong;
+                                            }
+                                        }
+                                    }
+                                    if root.eff-level == 2 && row.id-log != "" : Rectangle {
+                                        horizontal-stretch: 0;
+                                        width: 26px;
+                                        height: 26px;
+                                        border-radius: 7px;
+                                        background: ddel-ta.has-hover && ddel-ta.enabled ? Theme.danger-bg : transparent;
+                                        opacity: root.is-mutating ? 0.45 : 1.0;
+                                        animate background { duration: Theme.t-fast; }
+                                        Icon {
+                                            x: 6px;
+                                            y: 6px;
+                                            name: "trash";
+                                            size: 13px;
+                                            tint: ddel-ta.has-hover && ddel-ta.enabled ? Theme.danger : Theme.text-faint;
+                                        }
+                                        ddel-ta := TouchArea {
+                                            enabled: !root.is-mutating;
+                                            mouse-cursor: self.enabled ? pointer : default;
+                                            clicked => { root.delete-audit-row(row.id-log, row.aksi); }
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        // Activity & Detail column
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
-                            spacing: 3px;
-                            Text {
-                                text: row.aksi;
-                                font-size: 12.5px;
-                                font-weight: 600;
-                                color: Theme.text-main;
-                                overflow: elide;
+                        if !root.is-desktop : VerticalLayout {
+                            padding: 14px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle {
+                                    horizontal-stretch: 0;
+                                    height: 21px;
+                                    min-width: m-act-hl.preferred-width;
+                                    preferred-width: m-act-hl.preferred-width;
+                                    border-radius: Theme.r-pill;
+                                    background: row.tone == 1 ? Theme.income-bg
+                                        : row.tone == 2 ? Theme.warning-bg
+                                        : row.tone == 3 ? Theme.danger-bg
+                                        : Theme.surface-2;
+                                    m-act-hl := HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        Text {
+                                            text: row.aksi;
+                                            font-size: 10.5px;
+                                            font-weight: 700;
+                                            color: row.tone == 1 ? Theme.income-strong
+                                                : row.tone == 2 ? Theme.warning
+                                                : row.tone == 3 ? Theme.danger
+                                                : Theme.text-muted;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: row.badge-label;
+                                    font-size: 10.5px;
+                                    color: Theme.text-faint;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if row.can-open-trx : Text {
+                                    text: "Lihat Struk ›";
+                                    font-size: 10.5px;
+                                    font-weight: 700;
+                                    color: Theme.accent-strong;
+                                    vertical-alignment: center;
+                                }
+                                if root.eff-level == 2 && row.id-log != "" : Rectangle {
+                                    horizontal-stretch: 0;
+                                    width: 26px;
+                                    height: 26px;
+                                    border-radius: 7px;
+                                    background: mdel-ta.has-hover && mdel-ta.enabled ? Theme.danger-bg : transparent;
+                                    opacity: root.is-mutating ? 0.45 : 1.0;
+                                    animate background { duration: Theme.t-fast; }
+                                    Icon {
+                                        x: 6px;
+                                        y: 6px;
+                                        name: "trash";
+                                        size: 13px;
+                                        tint: mdel-ta.has-hover && mdel-ta.enabled ? Theme.danger : Theme.text-faint;
+                                    }
+                                    mdel-ta := TouchArea {
+                                        enabled: !root.is-mutating;
+                                        mouse-cursor: self.enabled ? pointer : default;
+                                        clicked => { root.delete-audit-row(row.id-log, row.aksi); }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Text {
+                                    text: row.timestamp;
+                                    font-family: Theme.font-mono;
+                                    font-size: 10.5px;
+                                    color: Theme.text-faint;
+                                    vertical-alignment: center;
+                                }
+                                if row.actor != "" && !Theme.privacy-mode : Text {
+                                    text: "· " + row.actor;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+                                if row.trx-deleted : Text {
+                                    text: "· Sudah dihapus";
+                                    font-size: 10.5px;
+                                    color: Theme.text-faint;
+                                    vertical-alignment: center;
+                                }
                             }
                             if row.detail != "" : Text {
                                 text: Theme.privacy-mode ? "Detail disembunyikan (Mode Privasi)" : row.detail;
@@ -393,70 +1157,41 @@ export component AuditLogView inherits VerticalLayout {
                                 wrap: word-wrap;
                             }
                         }
-
-                        // Right Timestamp column
-                        Text {
-                            width: 138px;
-                            text: row.timestamp;
-                            font-family: Theme.font-mono;
-                            font-size: 11px;
-                            color: Theme.text-faint;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
                     }
+                }
 
-                    if !root.is-desktop : VerticalLayout {
-                        padding: 14px;
-                        spacing: 5px;
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle {
-                                horizontal-stretch: 0;
-                                height: 21px;
-                                border-radius: Theme.r-pill;
-                                background: row.category == 1 ? Theme.income-bg
-                                    : row.category == 2 ? Theme.accent-tint
-                                    : row.category == 3 ? Theme.warning-bg
-                                    : (Theme.dark-mode ? rgba(167, 139, 250, 0.16) : rgba(124, 58, 237, 0.11));
-                                HorizontalLayout {
-                                    padding-left: 8px;
-                                    padding-right: 8px;
-                                    Text {
-                                        text: row.badge-label;
-                                        font-size: 10.5px;
-                                        font-weight: 700;
-                                        color: row.category == 1 ? Theme.income-strong
-                                            : row.category == 2 ? Theme.accent-strong
-                                            : row.category == 3 ? Theme.warning
-                                            : (Theme.dark-mode ? #C4B5FD : #6D28D9);
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
+                // Footer pagination button
+                if root.has-more : HorizontalLayout {
+                    padding: 14px;
+                    alignment: center;
+                    Rectangle {
+                        height: 34px;
+                        min-width: lm-hl.preferred-width;
+                        preferred-width: lm-hl.preferred-width;
+                        border-radius: 10px;
+                        background: lm-ta.has-hover && !root.is-loading-more ? Theme.surface-3 : Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.border.with-alpha(0.6);
+                        opacity: root.is-loading-more ? 0.55 : 1.0;
+                        animate background { duration: Theme.t-fast; }
+                        lm-hl := HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 6px;
+                            alignment: center;
                             Text {
-                                horizontal-stretch: 1;
-                                text: row.aksi;
-                                font-size: 12.5px;
+                                text: root.is-loading-more ? "Memuat lebih banyak..." : "Muat Lebih Banyak";
+                                font-size: 12px;
                                 font-weight: 600;
                                 color: Theme.text-main;
                                 vertical-alignment: center;
-                                overflow: elide;
                             }
                         }
-                        Text {
-                            text: row.timestamp;
-                            font-family: Theme.font-mono;
-                            font-size: 10.5px;
-                            color: Theme.text-faint;
+                        lm-ta := TouchArea {
+                            enabled: !root.is-loading-more;
+                            mouse-cursor: !root.is-loading-more ? pointer : default;
+                            clicked => { root.load-more-audit(); }
                         }
-                        if row.detail != "" : Text {
-                            text: Theme.privacy-mode ? "Detail disembunyikan (Mode Privasi)" : row.detail;
-                            font-size: 11.5px;
-                            color: Theme.text-muted;
-                            wrap: word-wrap;
-                        }
-                    }
                     }
                 }
             }

@@ -612,3 +612,54 @@ test('L-04 & L-02: readAuditLog attaches AbortSignal timeout and exportAttachmen
   assert.ok(!metadataUrl.includes('mask.fieldPaths=base64'), 'metadataOnly must exclude base64 from mask');
   assert.equal('base64' in meta.data.attachments[0], false);
 });
+
+test('verify-group-pin logs PIN_SALAH on failure and stops spamming PIN_BENAR on success', async (t) => {
+  const { default: verifyPinHandler } = await import('../api/verify-group-pin.ts');
+  const { hashSecret } = await import('../api/_session.ts');
+  const gid = 'GRP-PIN-AUDIT';
+  const pinHash = hashSecret('1234', `finkas-pin:${gid}`);
+  const loggedActions = [];
+
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    const s = String(url);
+    const method = opts?.method || 'GET';
+    if (s.startsWith('https://oauth2.googleapis.com/')) return oauthResponse();
+    if (method === 'PATCH' && s.includes('/audit_log/')) {
+      const body = JSON.parse(opts.body);
+      loggedActions.push(body?.fields?.Aksi?.stringValue);
+      return Response.json({});
+    }
+    if (method === 'GET' && s.includes(`groups/${gid}/private/config`)) {
+      return Response.json({ fields: encodeFields({ pin_hash: pinHash }) });
+    }
+    if (method === 'GET' && s.includes(`groups/${gid}`)) {
+      return Response.json({ fields: encodeFields({ nama: 'Grup PIN', groupId: gid }) });
+    }
+    if (method === 'GET' && s.includes('_ratelimit')) {
+      return Response.json({}, { status: 404 });
+    }
+    return Response.json({});
+  });
+
+  // Wrong PIN still records PIN_SALAH
+  const wrongRes = mockRes();
+  await verifyPinHandler({
+    method: 'POST',
+    headers: { 'x-forwarded-for': '203.0.113.120' },
+    body: { groupId: gid, pin: '9999' }
+  }, wrongRes);
+  assert.equal(wrongRes.statusCode, 401);
+  assert.deepEqual(loggedActions, ['PIN_SALAH']);
+
+  // Correct PIN succeeds WITHOUT writing PIN_BENAR
+  loggedActions.length = 0;
+  const okRes = mockRes();
+  await verifyPinHandler({
+    method: 'POST',
+    headers: { 'x-forwarded-for': '203.0.113.121' },
+    body: { groupId: gid, pin: '1234' }
+  }, okRes);
+  assert.equal(okRes.statusCode, 200);
+  assert.equal(okRes.body.status, true);
+  assert.deepEqual(loggedActions, []);
+});

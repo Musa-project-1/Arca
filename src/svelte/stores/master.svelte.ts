@@ -15,13 +15,20 @@ export interface MasterKategoriRow {
   isMasuk: boolean;
 }
 
+export type AuditLevel = 'member' | 'group_admin' | 'superadmin' | '';
+
 export interface AuditLogRow {
   key: string;
+  idLog?: string;
   timestampText: string;
   label: string;
   tone: string;
   icon: string;
   detail: string;
+  actor?: string;
+  targetTrxId?: string;
+  canOpenTrx?: boolean;
+  trxDeleted?: boolean;
 }
 
 export interface SkippedMonthItem {
@@ -34,11 +41,22 @@ export interface AuditLogInput {
   errorMessage?: string;
   totalCount?: number;
   rows?: AuditLogRow[];
+  level?: AuditLevel;
+  hasMore?: boolean;
+  loadingMore?: boolean;
 }
 
 export const masterAnggotaStore = $state<{ rows: MasterAnggotaRow[]; query: string; savedId: string }>({ rows: [], query: '', savedId: '' });
 export const masterKategoriStore = $state<{ rows: MasterKategoriRow[]; savedId: string }>({ rows: [], savedId: '' });
-export const auditLogStore = $state<Required<AuditLogInput>>({ status: 'idle', errorMessage: '', totalCount: 0, rows: [] });
+export const auditLogStore = $state<Required<AuditLogInput>>({
+  status: 'idle',
+  errorMessage: '',
+  totalCount: 0,
+  rows: [],
+  level: '',
+  hasMore: false,
+  loadingMore: false
+});
 export const skippedMonthsStore = $state<{ items: SkippedMonthItem[] }>({ items: [] });
 
 let anggotaSavedTimer: ReturnType<typeof setTimeout> | undefined;
@@ -77,8 +95,16 @@ export function flashMasterKategoriSaved(id: string) {
   (kategoriSavedTimer as { unref?: () => void })?.unref?.();
 }
 
-export function updateAuditLogStore({ status, errorMessage = '', totalCount = 0, rows = [] }: AuditLogInput) {
-  Object.assign(auditLogStore, { status, errorMessage, totalCount, rows });
+export function updateAuditLogStore({
+  status,
+  errorMessage = '',
+  totalCount = 0,
+  rows = [],
+  level = auditLogStore.level,
+  hasMore = false,
+  loadingMore = false
+}: AuditLogInput) {
+  Object.assign(auditLogStore, { status, errorMessage, totalCount, rows, level, hasMore, loadingMore });
 }
 
 export function updateSkippedMonthsStore(input: { items: SkippedMonthItem[] }) {
@@ -92,6 +118,6 @@ export function resetMasterState() {
   masterKategoriStore.savedId = '';
   updateMasterAnggotaStore({ rows: [], query: '' });
   updateMasterKategoriStore({ rows: [] });
-  updateAuditLogStore({ status: 'idle' });
+  updateAuditLogStore({ status: 'idle', level: '', hasMore: false, loadingMore: false });
   updateSkippedMonthsStore({ items: [] });
 }
