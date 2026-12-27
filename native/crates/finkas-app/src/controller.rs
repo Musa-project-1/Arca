@@ -1271,6 +1271,11 @@ impl AppController {
         let visual_changed = next_dark != prev_dark || next_pal != prev_pal;
         let reduced = ui.global::<Theme>().get_reduced_motion();
         if visual_changed && !reduced && !ui.get_splash_visible() && !cfg!(test) {
+            if ui.get_page_wipe_active() {
+                ui.set_page_wipe_active(false);
+                ui.set_page_wipe_progress(0.0);
+                ui.set_page_wipe_snapshot(slint::Image::default());
+            }
             if ui.get_theme_wipe_active() {
                 ui.set_theme_wipe_active(false);
                 ui.global::<Theme>().set_theme_switching(false);
@@ -1290,6 +1295,35 @@ impl AppController {
         ui.global::<Theme>().set_palette_index(self.prefs.palette_index);
         self.apply_theme_to_ui(ui);
         self.save_prefs();
+    }
+
+    pub fn apply_nav_with_wipe(&self, ui: &AppWindow, next_nav: i32) {
+        let prev_nav = ui.get_active_nav();
+        if prev_nav == next_nav {
+            return;
+        }
+        let reduced = ui.global::<Theme>().get_reduced_motion();
+        if !reduced
+            && !ui.get_splash_visible()
+            && !ui.get_theme_wipe_active()
+            && !cfg!(test)
+        {
+            if ui.get_page_wipe_active() {
+                ui.set_page_wipe_active(false);
+                ui.set_page_wipe_progress(0.0);
+            }
+            if let Ok(buf) = ui.window().take_snapshot() {
+                ui.set_page_wipe_snapshot(slint::Image::from_rgba8(buf));
+                ui.set_page_wipe_forward(next_nav > prev_nav);
+                ui.set_active_nav(next_nav);
+                ui.invoke_start_page_wipe();
+                return;
+            }
+        }
+        ui.set_page_wipe_active(false);
+        ui.set_page_wipe_progress(0.0);
+        ui.set_page_wipe_snapshot(slint::Image::default());
+        ui.set_active_nav(next_nav);
     }
 
     pub fn apply_privacy_to_ui(&self, ui: &AppWindow) {
@@ -1685,6 +1719,12 @@ impl AppController {
         self.ledger = LedgerState::default();
         self.replay_overlay.clear();
         self.acknowledged.clear();
+        ui.set_just_settled_member_id("".into());
+        ui.set_just_settled_month(-1);
+        ui.set_just_settled_year(0);
+        ui.set_just_settled_lunas(false);
+        ui.set_page_wipe_active(false);
+        ui.set_page_wipe_snapshot(slint::Image::default());
         self.reset_group_transient_state(ui);
         self.active_group_id = gid.to_owned();
         self.active_group_name = name;
@@ -3440,8 +3480,27 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                             if payload.get("operationId").is_none() && !d.operation_id.is_empty() {
                                 payload["operationId"] = json!(d.operation_id);
                             }
+                            let settled_target = extract_settled_dues_target(&payload);
+                            let pre_arrears = settled_target
+                                .as_ref()
+                                .and_then(|(mid, _, _)| member_arrears_in_model(&c.dues_rows_model, mid));
                             c.acknowledged.push((payload, body, now_iso_utc()));
                             c.reconcile(ui, false);
+                            if let Some((mid, month_idx, year)) = settled_target {
+                                let post_arrears =
+                                    member_arrears_in_model(&c.dues_rows_model, &mid);
+                                let lunas = matches!(
+                                    (pre_arrears, post_arrears),
+                                    (Some(pre), Some(post)) if pre > 0 && post == 0
+                                );
+                                ui.set_just_settled_member_id(mid.into());
+                                ui.set_just_settled_month(month_idx);
+                                ui.set_just_settled_year(year);
+                                ui.set_just_settled_lunas(lunas);
+                                ui.set_just_settled_nonce(
+                                    ui.get_just_settled_nonce().wrapping_add(1),
+                                );
+                            }
                             c.kasi.trigger_dues_settled();
                             c.settle_medallion(ui, success_title, None);
                             should_refetch = true;
@@ -5983,7 +6042,7 @@ pub fn handle_palette_select(ctrl: &SharedController, ui: &AppWindow, id: &str) 
     ui.set_palette_open(false);
     if let Some(idx_str) = id.strip_prefix("nav:") {
         if let Ok(idx) = idx_str.parse::<i32>() {
-            ui.set_active_nav(idx);
+            ctrl.borrow().apply_nav_with_wipe(ui, idx);
             ctrl.borrow_mut().kasi.wake();
         }
     } else if let Some(gid) = id.strip_prefix("group:") {
@@ -5993,7 +6052,7 @@ pub fn handle_palette_select(ctrl: &SharedController, ui: &AppWindow, id: &str) 
         ui.set_inspector_mode("member".into());
         ctrl.borrow_mut().populate_member_inspector(ui, mid);
     } else if let Some(tid) = id.strip_prefix("trx:") {
-        ui.set_active_nav(1);
+        ctrl.borrow().apply_nav_with_wipe(ui, 1);
         ui.set_inspector_open(true);
         ui.set_inspector_mode("receipt".into());
         ctrl.borrow_mut().populate_receipt_inspector(ui, tid);
@@ -10389,6 +10448,186 @@ mod tests {
             "1 transaksi dihapus permanen (1 sudah tidak ditemukan di server)."
         );
     }
+
+    #[test]
+    fn extract_settled_dues_target_handles_single_rapel_bulk_and_invalid() {
+        // Single iuran
+        let single = json!({
+            "action": "tambahTransaksi",
+            "dataForm": {
+                "tipeArus": "Masuk",
+                "idAnggota": "A1",
+                "bulanIuran": "Maret",
+                "tahunIuran": "2026"
+            }
+        });
+        assert_eq!(
+            extract_settled_dues_target(&single),
+            Some(("A1".to_owned(), 2, 2026))
+        );
+
+        // Single-member rapel (multiple months)
+        let rapel = json!({
+            "action": "tambahTransaksiMassal",
+            "listTrx": [
+                {
+                    "tipeArus": "Masuk",
+                    "idAnggota": "A1",
+                    "bulanIuran": "Januari",
+                    "tahunIuran": "2026"
+                },
+                {
+                    "tipeArus": "Masuk",
+                    "idAnggota": "A1",
+                    "bulanIuran": "Februari",
+                    "tahunIuran": "2026"
+                }
+            ]
+        });
+        assert_eq!(
+            extract_settled_dues_target(&rapel),
+            Some(("A1".to_owned(), -1, 2026))
+        );
+
+        // Multi-member bulk iuran sharing one month
+        let bulk = json!({
+            "action": "tambahTransaksiMassal",
+            "transaksiList": [
+                {
+                    "tipeArus": "Masuk",
+                    "idAnggota": "A1",
+                    "bulanIuran": "April",
+                    "tahunIuran": 2026
+                },
+                {
+                    "tipeArus": "Masuk",
+                    "idAnggota": "A2",
+                    "bulanIuran": "April",
+                    "tahunIuran": 2026
+                }
+            ]
+        });
+        assert_eq!(
+            extract_settled_dues_target(&bulk),
+            Some(("".to_owned(), 3, 2026))
+        );
+
+        // Operational outflow -> None
+        let outflow = json!({
+            "action": "tambahTransaksi",
+            "dataForm": {
+                "tipeArus": "Keluar",
+                "idAnggota": "A1",
+                "bulanIuran": "Maret",
+                "tahunIuran": "2026"
+            }
+        });
+        assert_eq!(extract_settled_dues_target(&outflow), None);
+
+        // Invalid month -> None
+        let bad_month = json!({
+            "action": "tambahTransaksi",
+            "dataForm": {
+                "tipeArus": "Masuk",
+                "idAnggota": "A1",
+                "bulanIuran": "BukanBulan",
+                "tahunIuran": "2026"
+            }
+        });
+        assert_eq!(extract_settled_dues_target(&bad_month), None);
+    }
+
+    #[test]
+    fn apply_nav_with_wipe_updates_active_nav_cleanly_in_test_and_reduced_motion() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ui, c, _rx) = headless_admin(&dir);
+        ui.set_active_nav(0);
+        ui.set_page_wipe_active(true);
+
+        c.apply_nav_with_wipe(&ui, 2);
+        assert_eq!(ui.get_active_nav(), 2);
+        assert!(!ui.get_page_wipe_active());
+
+        // Reduced motion skips wipe and updates nav directly
+        ui.global::<Theme>().set_reduced_motion(true);
+        c.apply_nav_with_wipe(&ui, 4);
+        assert_eq!(ui.get_active_nav(), 4);
+        assert!(!ui.get_page_wipe_active());
+    }
+}
+
+pub(crate) fn parse_dues_month_index(raw: &str) -> Option<i32> {
+    let trimmed = raw.trim();
+    NAMA_BULAN
+        .iter()
+        .position(|m| m.eq_ignore_ascii_case(trimmed))
+        .map(|i| i as i32)
+}
+
+pub(crate) fn extract_settled_dues_target(
+    payload: &serde_json::Value,
+) -> Option<(String, i32, i32)> {
+    let parse_row = |v: &serde_json::Value| -> Option<(String, i32, i32)> {
+        if v["tipeArus"].as_str() != Some("Masuk") {
+            return None;
+        }
+        let member_id = v["idAnggota"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && *s != "-")?;
+        let month_idx = parse_dues_month_index(v["bulanIuran"].as_str()?)?;
+        let year = v["tahunIuran"]
+            .as_str()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .or_else(|| v["tahunIuran"].as_i64().map(|y| y as i32))
+            .filter(|y| *y > 0)?;
+        Some((member_id.to_owned(), month_idx, year))
+    };
+
+    match payload["action"].as_str()? {
+        "tambahTransaksi" => parse_row(&payload["dataForm"]),
+        "tambahTransaksiMassal" => {
+            let rows = payload["listTrx"]
+                .as_array()
+                .or_else(|| payload["transaksiList"].as_array())?;
+            let parsed: Vec<(String, i32, i32)> = rows.iter().filter_map(parse_row).collect();
+            let (first_member, first_month, first_year) = parsed.first()?.clone();
+            let same_member = parsed.iter().all(|(m, _, _)| m == &first_member);
+            let same_month = parsed.iter().all(|(_, mo, _)| *mo == first_month);
+            let same_year = parsed.iter().all(|(_, _, y)| *y == first_year);
+            if same_member {
+                if parsed.len() == 1 {
+                    Some((first_member, first_month, first_year))
+                } else {
+                    Some((first_member, -1, first_year))
+                }
+            } else {
+                Some((
+                    String::new(),
+                    if same_month { first_month } else { -1 },
+                    if same_year { first_year } else { 0 },
+                ))
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn member_arrears_in_model(
+    model: &VecModel<DuesRowItem>,
+    member_id: &str,
+) -> Option<i32> {
+    if member_id.is_empty() {
+        return None;
+    }
+    for idx in 0..model.row_count() {
+        if let Some(row) = model.row_data(idx) {
+            if row.member_id.as_str() == member_id {
+                return Some(row.arrears_raw);
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn toggle_dues_row_in_model(

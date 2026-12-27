@@ -25,6 +25,8 @@ export global Theme {
     in-out property <bool> admin-mode: false;
     // 60 FPS monotonic clock in seconds, driven by src/motion_engine.rs
     in-out property <float> anim-tick: 0.0;
+    // Platform haptic cue: 0 = LightTick, 1 = Success, 2 = Error, 3 = SelectionTick
+    callback haptic(int);
 
     // ── Typography families ───────────────────────────────────────────────────
     out property <string> font-display: "Bricolage Grotesque";

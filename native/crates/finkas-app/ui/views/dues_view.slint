@@ -1,6 +1,6 @@
 import { Theme } from "../tokens.slint";
 import { Icon } from "../icons.slint";
-import { DownloadActionChip, FinkasInput, KineticCard, SkeletonPulse, SlidingPillBar, WaActionChip } from "../motion.slint";
+import { CheckmarkDraw, DownloadActionChip, FinkasInput, KineticCard, SkeletonPulse, SlidingPillBar, WaActionChip } from "../motion.slint";
 import { DuesRowItem } from "types.slint";
 
 export component DuesView inherits VerticalLayout {
@@ -28,6 +28,11 @@ export component DuesView inherits VerticalLayout {
     in property <string> confirmed-saldo-text: "Rp 0";
     in property <string> pending-net-delta-text: "Rp 0";
     in property <int> pending-net-delta-sign: 0;
+    in property <string> just-settled-member-id: "";
+    in property <int> just-settled-month: -1;
+    in property <int> just-settled-year: 0;
+    in property <bool> just-settled-lunas: false;
+    in property <int> just-settled-nonce: 0;
 
     callback year-stepped(int);
     callback search-changed(string);
@@ -43,6 +48,34 @@ export component DuesView inherits VerticalLayout {
     callback open-queue();
 
     property <[string]> month-names: ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+    property <bool> settle-flash-active: false;
+    property <int> hovered-month-col: -1;
+
+    changed just-settled-nonce => {
+        if (!Theme.reduced-motion && root.just-settled-nonce > 0) {
+            root.settle-flash-active = true;
+            settle-flash-timer.restart();
+        }
+    }
+
+    changed active-year => {
+        root.hovered-month-col = -1;
+    }
+
+    settle-flash-timer := Timer {
+        interval: 1400ms;
+        running: root.settle-flash-active;
+        triggered() => {
+            root.settle-flash-active = false;
+        }
+    }
+
+    pure function is-cell-just-settled(member-id: string, month-idx: int, year: int) -> bool {
+        return root.settle-flash-active
+            && year == root.just-settled-year
+            && (root.just-settled-member-id == "" || member-id == root.just-settled-member-id)
+            && (root.just-settled-month < 0 || month-idx == root.just-settled-month);
+    }
 
     spacing: 14px;
     alignment: start;
@@ -246,10 +279,11 @@ export component DuesView inherits VerticalLayout {
                             spacing: 2px;
                             Rectangle {
                                 width: 26px; height: 26px;
-                                y: 3px;
+                                y: 3px + (prev-ta.pressed ? 1px : 0px);
                                 border-radius: 6px;
                                 background: prev-ta.has-hover ? Theme.surface-3 : transparent;
                                 animate background { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (prev-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Icon { x: 6px; y: 6px; name: "chevron-left"; size: 14px; tint: Theme.text-main; }
                                 prev-ta := TouchArea { mouse-cursor: pointer; clicked => { root.year-stepped(-1); } }
                             }
@@ -265,10 +299,11 @@ export component DuesView inherits VerticalLayout {
                             }
                             Rectangle {
                                 width: 26px; height: 26px;
-                                y: 3px;
+                                y: 3px + (next-ta.pressed ? 1px : 0px);
                                 border-radius: 6px;
                                 background: next-ta.has-hover ? Theme.surface-3 : transparent;
                                 animate background { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (next-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Icon { x: 6px; y: 6px; name: "chevron-right"; size: 14px; tint: Theme.text-main; }
                                 next-ta := TouchArea { mouse-cursor: pointer; clicked => { root.year-stepped(1); } }
                             }
@@ -324,8 +359,11 @@ export component DuesView inherits VerticalLayout {
                             spacing: 2px;
                             Rectangle {
                                 width: 32px; height: 48px;
+                                y: mprev-ta.pressed ? 1px : 0px;
                                 border-radius: 6px;
                                 background: mprev-ta.has-hover ? Theme.surface-3 : transparent;
+                                animate background { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (mprev-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Icon { x: 9px; y: 17px; name: "chevron-left"; size: 14px; tint: Theme.text-main; }
                                 mprev-ta := TouchArea { mouse-cursor: pointer; clicked => { root.year-stepped(-1); } }
                             }
@@ -341,8 +379,11 @@ export component DuesView inherits VerticalLayout {
                             }
                             Rectangle {
                                 width: 32px; height: 48px;
+                                y: mnext-ta.pressed ? 1px : 0px;
                                 border-radius: 6px;
                                 background: mnext-ta.has-hover ? Theme.surface-3 : transparent;
+                                animate background { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (mnext-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Icon { x: 9px; y: 17px; name: "chevron-right"; size: 14px; tint: Theme.text-main; }
                                 mnext-ta := TouchArea { mouse-cursor: pointer; clicked => { root.year-stepped(1); } }
                             }
@@ -521,16 +562,31 @@ export component DuesView inherits VerticalLayout {
                             vertical-alignment: center;
                         }
 
-                        for m in root.month-names : Text {
+                        for m[m-idx] in root.month-names : Rectangle {
                             horizontal-stretch: 1;
                             min-width: 26px;
-                            text: m;
-                            font-family: Theme.font-mono;
-                            font-size: 11.5px;
-                            font-weight: 600;
-                            color: Theme.text-faint;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                            height: 24px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 6px;
+                            background: root.hovered-month-col == m-idx ? Theme.accent-tint : transparent;
+                            animate background {
+                                duration: Theme.reduced-motion ? 0ms : (root.hovered-month-col == m-idx ? 0ms : 120ms);
+                            }
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: m;
+                                font-family: Theme.font-mono;
+                                font-size: 11.5px;
+                                font-weight: root.hovered-month-col == m-idx ? 700 : 600;
+                                color: root.hovered-month-col == m-idx ? Theme.accent-strong : Theme.text-faint;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                animate color {
+                                    duration: Theme.reduced-motion ? 0ms : (root.hovered-month-col == m-idx ? 0ms : 120ms);
+                                }
+                            }
                         }
 
                         Text {
@@ -673,10 +729,11 @@ export component DuesView inherits VerticalLayout {
                         }
 
                         // 12 borderless tactile month cells (always aligned Jan..Des)
-                        for cell in row.cells : Rectangle {
+                        for cell in row.cells : dcell := Rectangle {
                             horizontal-stretch: 1;
                             min-width: 26px;
                             background: transparent;
+                            property <bool> cell-just-settled: cell.status-code == 1 && root.is-cell-just-settled(cell.member-id, cell.month-index, cell.year);
                             Rectangle {
                                 x: (parent.width - 26px) / 2;
                                 y: 10px + (cell-ta.pressed && root.ledger-ready ? 1px : 0px);
@@ -690,14 +747,26 @@ export component DuesView inherits VerticalLayout {
                                         : (cell.status-code == 3
                                             ? (cell-ta.has-hover ? Theme.surface-3 : transparent)
                                             : (cell-ta.has-hover ? Theme.surface-2.with-alpha(0.6) : transparent)));
-                                border-width: (cell-ta.has-hover || cell-ta.pressed) && root.ledger-ready ? 1px : 0px;
-                                border-color: cell.status-code == 1
-                                    ? Theme.income-border
-                                    : (cell.status-code == 2 ? Theme.warning-border : Theme.border-strong.with-alpha(0.55));
+                                border-width: dcell.cell-just-settled ? 1.5px : ((cell-ta.has-hover || cell-ta.pressed) && root.ledger-ready ? 1px : 0px);
+                                border-color: dcell.cell-just-settled
+                                    ? Theme.income
+                                    : (cell.status-code == 1
+                                        ? Theme.income-border
+                                        : (cell.status-code == 2 ? Theme.warning-border : Theme.border-strong.with-alpha(0.55)));
                                 animate background, border-color { duration: Theme.t-fast; }
                                 animate y { duration: Theme.reduced-motion ? 0ms : (cell-ta.pressed ? 0ms : 90ms); easing: cubic-bezier(0.32, 0.72, 0, 1); }
 
-                                if cell.status-code > 0 : Icon {
+                                if dcell.cell-just-settled : CheckmarkDraw {
+                                    x: 6px;
+                                    y: 6px;
+                                    size: 14px;
+                                    stroke-width: 2.4px;
+                                    tint: Theme.income-strong;
+                                    duration-ms: 240;
+                                    trigger-nonce: root.just-settled-nonce;
+                                }
+
+                                if cell.status-code > 0 && !dcell.cell-just-settled : Icon {
                                     x: 6px; y: 6px; size: 14px;
                                     name: cell.status-code == 1 ? "check" : (cell.status-code == 2 ? "circle-half" : "circle");
                                     tint: cell.status-code == 1 ? Theme.income-strong : (cell.status-code == 2 ? Theme.warning : Theme.text-muted);
@@ -718,6 +787,13 @@ export component DuesView inherits VerticalLayout {
                                 cell-ta := TouchArea {
                                     enabled: root.ledger-ready;
                                     mouse-cursor: self.enabled ? pointer : default;
+                                    changed has-hover => {
+                                        if (self.has-hover) {
+                                            root.hovered-month-col = cell.month-index;
+                                        } else if (root.hovered-month-col == cell.month-index) {
+                                            root.hovered-month-col = -1;
+                                        }
+                                    }
                                     clicked => {
                                         root.cell-clicked(cell.member-id, cell.month-index, cell.year, cell.status-code);
                                     }
@@ -726,9 +802,21 @@ export component DuesView inherits VerticalLayout {
                         }
 
                         // Arrears column (soft borderless Lunas pill for arrears-raw == 0)
-                        Rectangle {
+                        arrears-col := Rectangle {
                             width: 124px;
                             background: transparent;
+                            property <bool> lunas-just-settled: root.settle-flash-active && root.just-settled-lunas && row.member-id == root.just-settled-member-id;
+                            if row.arrears-raw == 0 && arrears-col.lunas-just-settled && !Theme.reduced-motion : Rectangle {
+                                x: parent.width - 58px - 3px;
+                                y: 8px;
+                                width: 64px;
+                                height: 30px;
+                                border-radius: Theme.r-pill;
+                                background: transparent;
+                                border-width: 1.5px;
+                                border-color: Theme.income.with-alpha(0.55);
+                                animate border-color { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                            }
                             if row.arrears-raw == 0 : Rectangle {
                                 x: parent.width - 58px;
                                 y: 11px;
@@ -736,6 +824,9 @@ export component DuesView inherits VerticalLayout {
                                 height: 24px;
                                 border-radius: Theme.r-pill;
                                 background: Theme.income-bg;
+                                border-width: arrears-col.lunas-just-settled ? 1.5px : 0px;
+                                border-color: arrears-col.lunas-just-settled ? Theme.income : transparent;
+                                animate border-color { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Text {
                                     width: parent.width;
                                     height: parent.height;
@@ -931,7 +1022,22 @@ export component DuesView inherits VerticalLayout {
                         y: (parent.height - self.height) / 2;
                         height: 24px;
                         border-radius: Theme.r-pill;
+                        property <bool> mobile-lunas-settled: row.arrears-raw == 0 && root.settle-flash-active && root.just-settled-lunas && row.member-id == root.just-settled-member-id;
                         background: row.arrears-raw == 0 ? Theme.income-bg : Theme.surface-2;
+                        border-width: self.mobile-lunas-settled ? 1.5px : 0px;
+                        border-color: self.mobile-lunas-settled ? Theme.income : transparent;
+                        animate border-color { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        if self.mobile-lunas-settled && !Theme.reduced-motion : Rectangle {
+                            x: -3px;
+                            y: -3px;
+                            width: parent.width + 6px;
+                            height: parent.height + 6px;
+                            border-radius: Theme.r-pill;
+                            background: transparent;
+                            border-width: 1.5px;
+                            border-color: Theme.income.with-alpha(0.55);
+                            animate border-color { duration: 240ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        }
                         HorizontalLayout {
                             padding-left: 10px;
                             padding-right: 10px;
@@ -959,6 +1065,7 @@ export component DuesView inherits VerticalLayout {
                         for column in root.month-columns : month := Rectangle {
                             property <int> index: line * root.month-columns + column;
                             property <int> status: row.cells[self.index].status-code;
+                            property <bool> cell-just-settled: self.status == 1 && root.is-cell-just-settled(row.member-id, row.cells[self.index].month-index, row.cells[self.index].year);
                             height: 48px;
                             horizontal-stretch: 1;
                             border-radius: 8px;
@@ -967,10 +1074,12 @@ export component DuesView inherits VerticalLayout {
                                 : (self.status == 2
                                     ? Theme.warning-bg
                                     : (mcell-ta.pressed && root.ledger-ready ? Theme.surface-3 : Theme.surface-2));
-                            border-width: mcell-ta.pressed && root.ledger-ready ? 1px : 0px;
-                            border-color: self.status == 1
-                                ? Theme.income-border
-                                : (self.status == 2 ? Theme.warning-border : Theme.accent-border.with-alpha(0.6));
+                            border-width: self.cell-just-settled ? 1.5px : (mcell-ta.pressed && root.ledger-ready ? 1px : 0px);
+                            border-color: self.cell-just-settled
+                                ? Theme.income
+                                : (self.status == 1
+                                    ? Theme.income-border
+                                    : (self.status == 2 ? Theme.warning-border : Theme.accent-border.with-alpha(0.6)));
                             animate background, border-color { duration: Theme.t-fast; }
                             Rectangle {
                                 width: 100%;
@@ -991,7 +1100,14 @@ export component DuesView inherits VerticalLayout {
                                     }
                                     HorizontalLayout {
                                         alignment: center;
-                                        if month.status > 0 : Icon {
+                                        if month.cell-just-settled : CheckmarkDraw {
+                                            size: 14px;
+                                            stroke-width: 2.4px;
+                                            tint: Theme.income-strong;
+                                            duration-ms: 240;
+                                            trigger-nonce: root.just-settled-nonce;
+                                        }
+                                        if month.status > 0 && !month.cell-just-settled : Icon {
                                             name: month.status == 1 ? "check" : (month.status == 2 ? "circle-half" : "circle");
                                             size: 14px;
                                             tint: month.status == 1 ? Theme.income-strong : (month.status == 2 ? Theme.warning : Theme.text-muted);

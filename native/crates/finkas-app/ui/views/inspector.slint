@@ -500,7 +500,7 @@ export component RightInspector inherits Rectangle {
                                     ? Theme.income-border
                                     : Theme.border.with-alpha(0.45);
                                 animate background, border-color { duration: Theme.t-fast; }
-                                animate y { duration: Theme.reduced-motion ? 0ms : 90ms; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (qa3-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 VerticalLayout {
                                     alignment: center;
                                     spacing: 4px;
@@ -522,6 +522,7 @@ export component RightInspector inherits Rectangle {
                                 qa3-ta := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => {
+                                        Theme.haptic(1);
                                         root.wa-qa-copied = true;
                                         root.open-dues-reminder();
                                     }

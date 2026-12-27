@@ -269,11 +269,13 @@ export component HistoryView inherits VerticalLayout {
                     if root.is-admin && root.rows.length > 0 : Rectangle {
                         horizontal-stretch: 0;
                         height: 32px;
+                        y: selall-ta.pressed ? 1px : 0px;
                         border-radius: 8px;
                         background: root.bulk-count > 0 ? Theme.accent-tint : (selall-ta.has-hover ? Theme.surface-2 : transparent);
                         border-width: 1px;
                         border-color: root.bulk-count > 0 ? Theme.accent-border : Theme.border.with-alpha(0.5);
                         animate background { duration: Theme.t-fast; }
+                        animate y { duration: Theme.reduced-motion ? 0ms : (selall-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                         HorizontalLayout {
                             padding-left: 9px;
                             padding-right: 9px;
@@ -341,9 +343,11 @@ export component HistoryView inherits VerticalLayout {
                             spacing: 2px;
                             Rectangle {
                                 horizontal-stretch: 0;
-                                width: 26px; height: 26px; y: 3px;
+                                width: 26px; height: 26px; y: 3px + (hmd-prev.pressed ? 1px : 0px);
                                 border-radius: 6px;
                                 background: hmd-prev.has-hover ? Theme.surface-3 : transparent;
+                                animate background { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (hmd-prev.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Icon { x: 6px; y: 6px; name: "chevron-left"; size: 13px; tint: Theme.text-main; }
                                 hmd-prev := TouchArea { mouse-cursor: pointer; clicked => { root.month-filter-stepped(-1); } }
                             }
@@ -376,9 +380,11 @@ export component HistoryView inherits VerticalLayout {
                             }
                             Rectangle {
                                 horizontal-stretch: 0;
-                                width: 26px; height: 26px; y: 3px;
+                                width: 26px; height: 26px; y: 3px + (hmd-next.pressed ? 1px : 0px);
                                 border-radius: 6px;
                                 background: hmd-next.has-hover ? Theme.surface-3 : transparent;
+                                animate background { duration: Theme.t-fast; }
+                                animate y { duration: Theme.reduced-motion ? 0ms : (hmd-next.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                 Icon { x: 6px; y: 6px; name: "chevron-right"; size: 13px; tint: Theme.text-main; }
                                 hmd-next := TouchArea { mouse-cursor: pointer; clicked => { root.month-filter-stepped(1); } }
                             }
@@ -482,9 +488,11 @@ export component HistoryView inherits VerticalLayout {
                                 spacing: 2px;
                                 Rectangle {
                                     horizontal-stretch: 0;
-                                    width: 24px; height: 24px; y: 2px;
+                                    width: 24px; height: 24px; y: 2px + (hm-prev.pressed ? 1px : 0px);
                                     border-radius: 6px;
                                     background: hm-prev.has-hover ? Theme.surface-3 : transparent;
+                                    animate background { duration: Theme.t-fast; }
+                                    animate y { duration: Theme.reduced-motion ? 0ms : (hm-prev.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                     Icon { x: 5px; y: 5px; name: "chevron-left"; size: 13px; tint: Theme.text-main; }
                                     hm-prev := TouchArea { mouse-cursor: pointer; clicked => { root.month-filter-stepped(-1); } }
                                 }
@@ -517,9 +525,11 @@ export component HistoryView inherits VerticalLayout {
                                 }
                                 Rectangle {
                                     horizontal-stretch: 0;
-                                    width: 24px; height: 24px; y: 2px;
+                                    width: 24px; height: 24px; y: 2px + (hm-next.pressed ? 1px : 0px);
                                     border-radius: 6px;
                                     background: hm-next.has-hover ? Theme.surface-3 : transparent;
+                                    animate background { duration: Theme.t-fast; }
+                                    animate y { duration: Theme.reduced-motion ? 0ms : (hm-next.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                                     Icon { x: 5px; y: 5px; name: "chevron-right"; size: 13px; tint: Theme.text-main; }
                                     hm-next := TouchArea { mouse-cursor: pointer; clicked => { root.month-filter-stepped(1); } }
                                 }

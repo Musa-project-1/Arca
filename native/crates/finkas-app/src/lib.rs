@@ -139,6 +139,18 @@ pub fn android_main(app: slint::android::AndroidApp) {
     let _ = run();
 }
 
+fn dispatch_haptic_code(ctrl: &SharedController, code: i32) {
+    let enabled = ctrl.borrow().prefs.haptics_enabled;
+    let hk = match code {
+        0 => crate::platform::HapticKind::LightTick,
+        1 => crate::platform::HapticKind::Success,
+        2 => crate::platform::HapticKind::Error,
+        3 => crate::platform::HapticKind::SelectionTick,
+        _ => crate::platform::HapticKind::Error,
+    };
+    crate::platform::trigger_haptic(hk, enabled);
+}
+
 pub fn run() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     ui.set_rust_connected(true);
@@ -492,6 +504,11 @@ pub fn run() -> Result<(), slint::PlatformError> {
             ctrl.borrow_mut().kasi.wake();
             wake();
             if let Some(ui) = ui_w.upgrade() {
+                let prev_nav = ui.get_active_nav();
+                ctrl.borrow().apply_nav_with_wipe(&ui, id);
+                if prev_nav != id {
+                    dispatch_haptic_code(&ctrl, 3);
+                }
                 match id {
                     4 => {
                         let is_super = {
@@ -623,6 +640,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 c.prefs.sidebar_collapsed = !c.prefs.sidebar_collapsed;
                 c.save_prefs();
                 ui.set_sidebar_collapsed(c.prefs.sidebar_collapsed);
+                crate::platform::trigger_haptic(
+                    crate::platform::HapticKind::SelectionTick,
+                    c.prefs.haptics_enabled,
+                );
             }
         });
     }
@@ -656,6 +677,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
         ui.on_theme_wipe_finished(move || {
             if let Some(ui) = ui_w.upgrade() {
                 ui.set_theme_wipe_snapshot(slint::Image::default());
+            }
+        });
+    }
+    {
+        let ui_w = ui.as_weak();
+        ui.on_page_wipe_finished(move || {
+            if let Some(ui) = ui_w.upgrade() {
+                ui.set_page_wipe_snapshot(slint::Image::default());
             }
         });
     }
@@ -773,6 +802,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         ui.on_dues_year_stepped(move |delta| {
             if let Some(ui) = ui_w.upgrade() {
                 step_dues_year(&ctrl, &ui, delta);
+                dispatch_haptic_code(&ctrl, 3);
             }
         });
     }
@@ -820,13 +850,13 @@ pub fn run() -> Result<(), slint::PlatformError> {
     {
         let ctrl = ctrl.clone();
         ui.on_haptic_feedback(move |kind| {
-            let enabled = ctrl.borrow().prefs.haptics_enabled;
-            let hk = match kind {
-                0 => crate::platform::HapticKind::LightTick,
-                1 => crate::platform::HapticKind::Success,
-                _ => crate::platform::HapticKind::Error,
-            };
-            crate::platform::trigger_haptic(hk, enabled);
+            dispatch_haptic_code(&ctrl, kind);
+        });
+    }
+    {
+        let ctrl = ctrl.clone();
+        ui.global::<Theme>().on_haptic(move |kind| {
+            dispatch_haptic_code(&ctrl, kind);
         });
     }
     {
@@ -986,6 +1016,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
                 };
                 c.history_month_filter = next;
                 c.refresh_history_ui(&ui);
+                crate::platform::trigger_haptic(
+                    crate::platform::HapticKind::SelectionTick,
+                    c.prefs.haptics_enabled,
+                );
             }
         });
     }
@@ -1096,6 +1130,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         ui.on_stats_year_stepped(move |delta| {
             if let Some(ui) = ui_w.upgrade() {
                 step_stats_year(&ctrl, &ui, delta);
+                dispatch_haptic_code(&ctrl, 3);
             }
         });
     }
@@ -1105,6 +1140,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         ui.on_report_month_stepped(move |delta| {
             if let Some(ui) = ui_w.upgrade() {
                 step_report_month(&ctrl, &ui, delta);
+                dispatch_haptic_code(&ctrl, 3);
             }
         });
     }

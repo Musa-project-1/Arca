@@ -431,39 +431,54 @@ export component SlidingPillBar inherits Rectangle {
         y: root.pad;
         width: root.seg-w;
         height: max(0px, parent.height - root.pad * 2);
-        border-radius: Theme.r-lg;
-        background: transparent;
+        border-radius: 8px;
+        background: (!is-active && tab-ta.has-hover) ? Theme.surface.with-alpha(0.45) : transparent;
+        animate background { duration: Theme.t-fast; }
 
         property <bool> is-active: idx == root.active-index;
 
-        HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            padding-left: 10px;
-            padding-right: 10px;
-
-            if item.icon != "" : Icon {
-                y: (parent.height - self.height) / 2;
-                name: item.icon;
-                size: 15px;
-                tint: is-active ? Theme.nav-brand-ink : Theme.text-muted;
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            y: tab-ta.pressed ? 1px : 0px;
+            background: transparent;
+            animate y {
+                duration: Theme.reduced-motion ? 0ms : (tab-ta.pressed ? 0ms : 100ms);
+                easing: cubic-bezier(0.22, 1, 0.36, 1);
             }
 
-            Text {
-                text: item.label;
-                font-family: Theme.font-sans;
-                font-size: 12.5px;
-                font-weight: is-active ? 600 : 500;
-                color: is-active ? Theme.text-main : Theme.text-muted;
-                vertical-alignment: center;
-                overflow: elide;
-                animate color { duration: Theme.t-fast; }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                padding-left: 10px;
+                padding-right: 10px;
+
+                if item.icon != "" : Icon {
+                    y: (parent.height - self.height) / 2;
+                    name: item.icon;
+                    size: 15px;
+                    tint: is-active ? Theme.nav-brand-ink : Theme.text-muted;
+                }
+
+                Text {
+                    text: item.label;
+                    font-family: Theme.font-sans;
+                    font-size: 12.5px;
+                    font-weight: is-active ? 600 : 500;
+                    color: is-active ? Theme.text-main : Theme.text-muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    animate color { duration: Theme.t-fast; }
+                }
             }
         }
 
-        TouchArea {
+        tab-ta := TouchArea {
             mouse-cursor: pointer;
             clicked => {
+                if (idx != root.active-index) {
+                    Theme.haptic(3);
+                }
                 root.active-index = idx;
                 root.selected(idx);
             }
@@ -1082,6 +1097,10 @@ export component CopyFeedbackButton inherits Rectangle {
     y: cp-ta.pressed ? 1px : 0px;
 
     animate background, border-color { duration: Theme.t-fast; }
+    animate y {
+        duration: Theme.reduced-motion ? 0ms : (cp-ta.pressed ? 0ms : 110ms);
+        easing: cubic-bezier(0.22, 1, 0.36, 1);
+    }
 
     HorizontalLayout {
         alignment: center;
@@ -1115,7 +1134,10 @@ export component CopyFeedbackButton inherits Rectangle {
 
     cp-ta := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => {
+            Theme.haptic(1);
+            root.clicked();
+        }
     }
 }
 
@@ -2204,6 +2226,7 @@ export component FinkasToggle inherits Rectangle {
             if (!root.controlled) {
                 root.checked = !root.checked;
             }
+            Theme.haptic(3);
             root.toggled();
         }
     }
@@ -2252,9 +2275,9 @@ export component FinkasToggle inherits Rectangle {
             }
 
             Rectangle {
-                x: root.checked ? 19px : 3px;
+                width: (row-ta.pressed && root.enabled && !Theme.reduced-motion) ? 20px : 16px;
+                x: root.checked ? (38px - 3px - self.width) : 3px;
                 y: 3px;
-                width: 16px;
                 height: 16px;
                 border-radius: 8px;
                 background: root.checked ? Theme.accent-ink : Theme.surface;
@@ -2262,6 +2285,10 @@ export component FinkasToggle inherits Rectangle {
                 border-color: Theme.border-strong.with-alpha(0.45);
                 animate x, background {
                     duration: Theme.t-fast;
+                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+                }
+                animate width {
+                    duration: Theme.reduced-motion ? 0ms : (row-ta.pressed ? 0ms : 140ms);
                     easing: cubic-bezier(0.22, 1, 0.36, 1);
                 }
             }
@@ -2322,6 +2349,96 @@ export component ThemeWipeOverlay inherits Rectangle {
     }
 }
 
+// ── Workspace-Cropped Directional Page Wipe Overlay ──────────────────────────
+// Covers only the scrolling center workspace pane using the full window snapshot
+// offset by this overlay's absolute position so sidebar, topbar & inspector stay crisp.
+export component PageWipeOverlay inherits Rectangle {
+    in property <bool> active: false;
+    in property <float> progress: 0.0;
+    in property <bool> forward: true;
+    in property <image> snapshot;
+    in property <length> win-width;
+    in property <length> win-height;
+    in property <color> accent-color: Theme.accent;
+
+    property <float> p: max(0.0, min(1.0, root.progress));
+    property <float> e: 1.0 - Math.pow(1.0 - self.p, 3);
+    property <length> wipe-x: root.width * self.e;
+    property <float> seam-fade: max(0.0, 1.0 - self.e * 0.88);
+
+    visible: root.active && !Theme.reduced-motion && root.progress < 1.0;
+    background: transparent;
+    clip: true;
+
+    // Forward: right-side curtain sweeping Left -> Right
+    if root.forward : Rectangle {
+        x: root.wipe-x;
+        y: 0px;
+        width: max(0px, parent.width - self.x);
+        height: parent.height;
+        clip: true;
+
+        Image {
+            x: -root.absolute-position.x - parent.x;
+            y: -root.absolute-position.y;
+            width: root.win-width;
+            height: root.win-height;
+            source: root.snapshot;
+            image-fit: fill;
+        }
+    }
+
+    if root.forward : Rectangle {
+        x: max(0px, root.wipe-x - 12px);
+        y: 0px;
+        width: 12px;
+        height: parent.height;
+        background: @linear-gradient(90deg, transparent 0%, root.accent-color.with-alpha(0.10 * root.seam-fade) 100%);
+    }
+
+    if root.forward : Rectangle {
+        x: root.wipe-x - 0.75px;
+        y: 0px;
+        width: 1.5px;
+        height: parent.height;
+        background: root.accent-color.with-alpha(0.60 * root.seam-fade);
+    }
+
+    // Backward: left-side curtain sweeping Right -> Left
+    if !root.forward : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: max(0px, parent.width - root.wipe-x);
+        height: parent.height;
+        clip: true;
+
+        Image {
+            x: -root.absolute-position.x;
+            y: -root.absolute-position.y;
+            width: root.win-width;
+            height: root.win-height;
+            source: root.snapshot;
+            image-fit: fill;
+        }
+    }
+
+    if !root.forward : Rectangle {
+        x: parent.width - root.wipe-x;
+        y: 0px;
+        width: 12px;
+        height: parent.height;
+        background: @linear-gradient(90deg, root.accent-color.with-alpha(0.10 * root.seam-fade) 0%, transparent 100%);
+    }
+
+    if !root.forward : Rectangle {
+        x: parent.width - root.wipe-x - 0.75px;
+        y: 0px;
+        width: 1.5px;
+        height: parent.height;
+        background: root.accent-color.with-alpha(0.60 * root.seam-fade);
+    }
+}
+
 // ── Self-Contained Download Action Chip ───────────────────────────────────────
 // Morphs icon into sweeping ring (320ms) -> emerald check + "Terunduh" (1300ms) -> idle.
 export component DownloadActionChip inherits Rectangle {
@@ -2346,6 +2463,7 @@ export component DownloadActionChip inherits Rectangle {
 
     changed done-nonce => {
         if (self.done-nonce > 0) {
+            Theme.haptic(1);
             if (Theme.reduced-motion) {
                 root.phase = 2;
             } else {
@@ -2382,6 +2500,8 @@ export component DownloadActionChip inherits Rectangle {
     }
 
     height: root.chip-height;
+    min-width: da-hl.min-width;
+    preferred-width: da-hl.preferred-width;
     border-radius: root.corner-radius;
     opacity: root.chip-enabled ? 1.0 : 0.45;
     background: root.phase == 2
@@ -2392,46 +2512,57 @@ export component DownloadActionChip inherits Rectangle {
 
     animate background { duration: Theme.t-fast; }
 
-    HorizontalLayout {
-        padding-left: root.compact ? 8px : 11px;
-        padding-right: root.compact ? 8px : 11px;
-        spacing: root.compact ? 0px : 6px;
-        alignment: center;
-
-        if root.phase == 0 : Icon {
-            y: (parent.height - self.height) / 2;
-            name: root.icon-name;
-            size: 14px;
-            tint: root.primary ? Theme.accent-ink : root.icon-tint;
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        y: (da-ta.pressed && root.chip-enabled) ? 1px : 0px;
+        background: transparent;
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (da-ta.pressed ? 0ms : 110ms);
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
         }
 
-        if root.phase == 1 : ConicSpinnerRing {
-            y: (parent.height - self.height) / 2;
-            ring-size: 14px;
-            thickness: 2.2px;
-            spin-angle: root.ring-deg * 1deg;
-            ring-color: root.primary ? Theme.accent-ink : Theme.accent-strong;
-            mask-color: root.primary
-                ? (da-ta.has-hover && root.chip-enabled ? Theme.accent-strong : Theme.accent)
-                : (da-ta.has-hover && root.chip-enabled ? root.hover-bg : (root.idle-bg == transparent ? Theme.surface : root.idle-bg));
-        }
+        da-hl := HorizontalLayout {
+            padding-left: root.compact ? 8px : 11px;
+            padding-right: root.compact ? 8px : 11px;
+            spacing: root.compact ? 0px : 6px;
+            alignment: center;
 
-        if root.phase == 2 : CheckmarkDraw {
-            y: (parent.height - self.height) / 2;
-            size: 14px;
-            stroke-width: 2.5px;
-            tint: Theme.income-strong;
-            duration-ms: 200;
-        }
+            if root.phase == 0 : Icon {
+                y: (parent.height - self.height) / 2;
+                name: root.icon-name;
+                size: 14px;
+                tint: root.primary ? Theme.accent-ink : root.icon-tint;
+            }
 
-        if !root.compact : Text {
-            text: root.phase == 2 ? root.done-label : root.label;
-            font-size: 12px;
-            font-weight: root.phase == 2 ? 700 : 600;
-            color: root.phase == 2
-                ? Theme.income-strong
-                : (root.primary ? Theme.accent-ink : Theme.text-main);
-            vertical-alignment: center;
+            if root.phase == 1 : ConicSpinnerRing {
+                y: (parent.height - self.height) / 2;
+                ring-size: 14px;
+                thickness: 2.2px;
+                spin-angle: root.ring-deg * 1deg;
+                ring-color: root.primary ? Theme.accent-ink : Theme.accent-strong;
+                mask-color: root.primary
+                    ? (da-ta.has-hover && root.chip-enabled ? Theme.accent-strong : Theme.accent)
+                    : (da-ta.has-hover && root.chip-enabled ? root.hover-bg : (root.idle-bg == transparent ? Theme.surface : root.idle-bg));
+            }
+
+            if root.phase == 2 : CheckmarkDraw {
+                y: (parent.height - self.height) / 2;
+                size: 14px;
+                stroke-width: 2.5px;
+                tint: Theme.income-strong;
+                duration-ms: 200;
+            }
+
+            if !root.compact : Text {
+                text: root.phase == 2 ? root.done-label : root.label;
+                font-size: 12px;
+                font-weight: root.phase == 2 ? 700 : 600;
+                color: root.phase == 2
+                    ? Theme.income-strong
+                    : (root.primary ? Theme.accent-ink : Theme.text-main);
+                vertical-alignment: center;
+            }
         }
     }
 
@@ -2441,6 +2572,7 @@ export component DownloadActionChip inherits Rectangle {
         clicked => {
             if (root.phase == 0) {
                 if (!root.manual-confirm) {
+                    Theme.haptic(1);
                     if (Theme.reduced-motion) {
                         root.phase = 2;
                     } else {
@@ -2487,6 +2619,8 @@ export component WaActionChip inherits Rectangle {
     }
 
     height: root.chip-height;
+    min-width: wa-hl.min-width;
+    preferred-width: wa-hl.preferred-width;
     border-radius: root.corner-radius;
     background: root.phase == 2
         ? Theme.income-bg
@@ -2494,47 +2628,58 @@ export component WaActionChip inherits Rectangle {
 
     animate background { duration: Theme.t-fast; }
 
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 6px;
-        alignment: center;
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        y: wa-ta.pressed ? 1px : 0px;
+        background: transparent;
+        animate y {
+            duration: Theme.reduced-motion ? 0ms : (wa-ta.pressed ? 0ms : 110ms);
+            easing: cubic-bezier(0.22, 1, 0.36, 1);
+        }
 
-        Rectangle {
-            y: (parent.height - self.height) / 2;
-            width: 15px;
-            height: 15px;
-            background: transparent;
+        wa-hl := HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 6px;
+            alignment: center;
 
-            if root.phase != 2 : Icon {
-                x: root.phase == 1 ? 5px : 0px;
-                y: root.phase == 1 ? -5px : 0px;
-                opacity: root.phase == 1 ? 0.0 : 1.0;
-                name: root.icon-name;
-                size: 14px;
-                tint: root.icon-tint;
-                animate x, y, opacity {
-                    duration: Theme.reduced-motion ? 0ms : 220ms;
-                    easing: cubic-bezier(0.22, 1, 0.36, 1);
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 15px;
+                height: 15px;
+                background: transparent;
+
+                if root.phase != 2 : Icon {
+                    x: root.phase == 1 ? 5px : 0px;
+                    y: root.phase == 1 ? -5px : 0px;
+                    opacity: root.phase == 1 ? 0.0 : 1.0;
+                    name: root.icon-name;
+                    size: 14px;
+                    tint: root.icon-tint;
+                    animate x, y, opacity {
+                        duration: Theme.reduced-motion ? 0ms : 220ms;
+                        easing: cubic-bezier(0.22, 1, 0.36, 1);
+                    }
+                }
+
+                if root.phase == 2 : CheckmarkDraw {
+                    x: 0px;
+                    y: 0px;
+                    size: 14px;
+                    stroke-width: 2.5px;
+                    tint: Theme.income-strong;
+                    duration-ms: 200;
                 }
             }
 
-            if root.phase == 2 : CheckmarkDraw {
-                x: 0px;
-                y: 0px;
-                size: 14px;
-                stroke-width: 2.5px;
-                tint: Theme.income-strong;
-                duration-ms: 200;
+            Text {
+                text: root.phase == 2 ? root.done-label : root.label;
+                font-size: 12px;
+                font-weight: root.phase == 2 ? 700 : 600;
+                color: root.phase == 2 ? Theme.income-strong : Theme.text-main;
+                vertical-alignment: center;
             }
-        }
-
-        Text {
-            text: root.phase == 2 ? root.done-label : root.label;
-            font-size: 12px;
-            font-weight: root.phase == 2 ? 700 : 600;
-            color: root.phase == 2 ? Theme.income-strong : Theme.text-main;
-            vertical-alignment: center;
         }
     }
 
@@ -2542,6 +2687,7 @@ export component WaActionChip inherits Rectangle {
         mouse-cursor: pointer;
         clicked => {
             if (root.phase == 0) {
+                Theme.haptic(1);
                 root.phase = Theme.reduced-motion ? 2 : 1;
                 root.clicked();
             }

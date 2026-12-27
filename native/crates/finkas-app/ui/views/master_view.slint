@@ -30,6 +30,8 @@ component ActionChip inherits Rectangle {
 
     horizontal-stretch: 0;
     height: root.chip-height;
+    min-width: ac-hl.min-width;
+    preferred-width: ac-hl.preferred-width;
     border-radius: root.chip-height >= 34px ? 10px : 8px;
     background: root.done-flash
         ? Theme.income-bg
@@ -39,23 +41,30 @@ component ActionChip inherits Rectangle {
     opacity: root.enabled-btn ? 1.0 : 0.78;
     animate background, border-color { duration: Theme.t-fast; }
 
-    HorizontalLayout {
-        padding-left: root.chip-height >= 34px ? 14px : 10px;
-        padding-right: root.chip-height >= 34px ? 14px : 10px;
-        spacing: 6px;
-        alignment: center;
-        if root.done-flash || root.icon != "" : Icon {
-            y: (parent.height - self.height) / 2;
-            name: root.done-flash ? "check" : root.icon;
-            size: root.chip-height >= 34px ? 14px : 13px;
-            tint: root.done-flash ? Theme.income-strong : (!root.enabled-btn ? Theme.text-muted : root.fg);
-        }
-        if root.label != "" || (root.done-flash && root.done-label != "") : Text {
-            text: root.done-flash && root.done-label != "" ? root.done-label : root.label;
-            font-size: root.chip-height >= 34px ? 12px : 11.5px;
-            font-weight: 600;
-            color: root.done-flash ? Theme.income-strong : (!root.enabled-btn ? Theme.text-muted : root.fg);
-            vertical-alignment: center;
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        y: (ta.pressed && root.enabled-btn) ? 1px : 0px;
+        animate y { duration: Theme.reduced-motion ? 0ms : (ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+        ac-hl := HorizontalLayout {
+            padding-left: root.chip-height >= 34px ? 14px : 10px;
+            padding-right: root.chip-height >= 34px ? 14px : 10px;
+            spacing: 6px;
+            alignment: center;
+            if root.done-flash || root.icon != "" : Icon {
+                y: (parent.height - self.height) / 2;
+                name: root.done-flash ? "check" : root.icon;
+                size: root.chip-height >= 34px ? 14px : 13px;
+                tint: root.done-flash ? Theme.income-strong : (!root.enabled-btn ? Theme.text-muted : root.fg);
+            }
+            if root.label != "" || (root.done-flash && root.done-label != "") : Text {
+                text: root.done-flash && root.done-label != "" ? root.done-label : root.label;
+                font-size: root.chip-height >= 34px ? 12px : 11.5px;
+                font-weight: 600;
+                color: root.done-flash ? Theme.income-strong : (!root.enabled-btn ? Theme.text-muted : root.fg);
+                vertical-alignment: center;
+            }
         }
     }
 

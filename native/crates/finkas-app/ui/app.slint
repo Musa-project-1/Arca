@@ -6,6 +6,7 @@ import {
     KineticCard,
     OdoAmount,
     OdoSlot,
+    PageWipeOverlay,
     SplashLaunchOverlay,
     ThemeWipeOverlay,
     ToastItem,
@@ -564,6 +565,156 @@ export component AppWindow inherits Window {
         root.theme-wipe-active = true;
     }
 
+    // ── Directional Page Wipe (Workspace-Cropped Snapshot) ──────────────────
+    in-out property <image> page-wipe-snapshot;
+    in-out property <bool> page-wipe-active: false;
+    in-out property <float> page-wipe-progress: 0.0;
+    in-out property <bool> page-wipe-forward: true;
+    property <int> page-wipe-ms: 0;
+
+    callback page-wipe-finished();
+
+    public function start-page-wipe() {
+        if (Theme.reduced-motion) {
+            root.page-wipe-active = false;
+            root.page-wipe-progress = 0.0;
+            root.page-wipe-ms = 0;
+            root.page-wipe-finished();
+            return;
+        }
+        root.page-wipe-ms = 0;
+        root.page-wipe-progress = 0.0;
+        root.page-wipe-active = true;
+    }
+
+    // ── Just-Settled Dues Feedback (Cross-View Signal from Rust) ────────────
+    in-out property <string> just-settled-member-id: "";
+    in-out property <int> just-settled-month: -1;
+    in-out property <int> just-settled-year: 0;
+    in-out property <bool> just-settled-lunas: false;
+    in-out property <int> just-settled-nonce: 0;
+
+    // ── Paired Enter/Exit State for Floating Bulk Docks ─────────────────────
+    property <bool> dues-dock-shown: root.is-admin && root.admin-view-mode == "admin" && root.ledger-ready && root.bulk-selected-count > 0 && root.active-nav == 0 && !root.composer-modal-open && !root.quickpay-open && !root.confirm-open;
+    property <bool> dues-dock-mounted: false;
+    property <bool> dues-dock-entered: false;
+    property <bool> dues-dock-closing: false;
+    property <int> dues-dock-last-count: 0;
+
+    changed bulk-selected-count => {
+        if (root.bulk-selected-count > 0) {
+            root.dues-dock-last-count = root.bulk-selected-count;
+        }
+    }
+
+    changed dues-dock-shown => {
+        if (root.dues-dock-shown) {
+            if (root.bulk-selected-count > 0) {
+                root.dues-dock-last-count = root.bulk-selected-count;
+            }
+            root.dues-dock-closing = false;
+            if (!root.dues-dock-mounted) {
+                root.dues-dock-entered = Theme.reduced-motion;
+                root.dues-dock-mounted = true;
+            } else {
+                root.dues-dock-entered = true;
+            }
+        } else if (root.dues-dock-mounted) {
+            if (Theme.reduced-motion) {
+                root.dues-dock-entered = false;
+                root.dues-dock-closing = false;
+                root.dues-dock-mounted = false;
+            } else {
+                root.dues-dock-entered = false;
+                root.dues-dock-closing = true;
+            }
+        }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.dues-dock-mounted && !root.dues-dock-entered && !root.dues-dock-closing;
+        triggered() => {
+            root.dues-dock-entered = true;
+        }
+    }
+
+    Timer {
+        interval: 130ms;
+        running: root.dues-dock-closing;
+        triggered() => {
+            root.dues-dock-closing = false;
+            root.dues-dock-mounted = false;
+        }
+    }
+
+    property <bool> hist-dock-shown: root.is-admin && root.admin-view-mode == "admin" && root.ledger-ready && root.history-bulk-count > 0 && root.active-nav == 1 && !root.composer-modal-open && !root.quickpay-open && !root.confirm-open;
+    property <bool> hist-dock-mounted: false;
+    property <bool> hist-dock-entered: false;
+    property <bool> hist-dock-closing: false;
+    property <int> hist-dock-last-count: 0;
+
+    changed history-bulk-count => {
+        if (root.history-bulk-count > 0) {
+            root.hist-dock-last-count = root.history-bulk-count;
+        }
+    }
+
+    changed hist-dock-shown => {
+        if (root.hist-dock-shown) {
+            if (root.history-bulk-count > 0) {
+                root.hist-dock-last-count = root.history-bulk-count;
+            }
+            root.hist-dock-closing = false;
+            if (!root.hist-dock-mounted) {
+                root.hist-dock-entered = Theme.reduced-motion;
+                root.hist-dock-mounted = true;
+            } else {
+                root.hist-dock-entered = true;
+            }
+        } else if (root.hist-dock-mounted) {
+            if (Theme.reduced-motion) {
+                root.hist-dock-entered = false;
+                root.hist-dock-closing = false;
+                root.hist-dock-mounted = false;
+            } else {
+                root.hist-dock-entered = false;
+                root.hist-dock-closing = true;
+            }
+        }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.hist-dock-mounted && !root.hist-dock-entered && !root.hist-dock-closing;
+        triggered() => {
+            root.hist-dock-entered = true;
+        }
+    }
+
+    Timer {
+        interval: 130ms;
+        running: root.hist-dock-closing;
+        triggered() => {
+            root.hist-dock-closing = false;
+            root.hist-dock-mounted = false;
+        }
+    }
+
+    function request-nav(idx: int) {
+        if (idx != root.active-nav) {
+            if (root.rust-connected) {
+                root.nav-selected(idx);
+            } else {
+                root.active-nav = idx;
+                root.trigger-cascade();
+                root.nav-selected(idx);
+            }
+        } else {
+            root.nav-selected(idx);
+        }
+    }
+
     function trigger-cascade() {
         if (!Theme.reduced-motion) {
             root.cascade-entered = false;
@@ -589,6 +740,21 @@ export component AppWindow inherits Window {
                 root.theme-wipe-progress = 0.0;
                 root.theme-wipe-ms = 0;
                 root.theme-wipe-finished();
+            }
+        }
+    }
+
+    Timer {
+        interval: 16ms;
+        running: root.page-wipe-active && !Theme.reduced-motion;
+        triggered() => {
+            root.page-wipe-ms += 16;
+            root.page-wipe-progress = min(1.0, root.page-wipe-ms / 180.0);
+            if (root.page-wipe-ms >= 180) {
+                root.page-wipe-active = false;
+                root.page-wipe-progress = 0.0;
+                root.page-wipe-ms = 0;
+                root.page-wipe-finished();
             }
         }
     }
@@ -888,19 +1054,19 @@ export component AppWindow inherits Window {
                 return accept;
             }
             if (ev.modifiers.control && ev.text == "1") {
-                root.active-nav = 0; root.nav-selected(0); return accept;
+                root.request-nav(0); return accept;
             }
             if (ev.modifiers.control && ev.text == "2") {
-                root.active-nav = 1; root.nav-selected(1); return accept;
+                root.request-nav(1); return accept;
             }
             if (ev.modifiers.control && ev.text == "3") {
-                root.active-nav = 2; root.nav-selected(2); return accept;
+                root.request-nav(2); return accept;
             }
             if (ev.modifiers.control && ev.text == "4") {
-                root.active-nav = 3; root.nav-selected(3); return accept;
+                root.request-nav(3); return accept;
             }
             if (ev.modifiers.control && ev.text == "5") {
-                root.active-nav = 4; root.nav-selected(4); return accept;
+                root.request-nav(4); return accept;
             }
             return reject;
         }
@@ -1092,11 +1258,7 @@ export component AppWindow inherits Window {
                                 nv-ta := TouchArea { Tooltip { text: @markdown("\{nav.label}"); }
                                     mouse-cursor: pointer;
                                     clicked => {
-                                        if (root.active-nav != nav.id) {
-                                            root.active-nav = nav.id;
-                                            root.trigger-cascade();
-                                        }
-                                        root.nav-selected(nav.id);
+                                        root.request-nav(nav.id);
                                     }
                                 }
                             }
@@ -1180,14 +1342,10 @@ export component AppWindow inherits Window {
                         nv2-ta := TouchArea { Tooltip { text: @markdown("\{nav2.label}"); }
                             mouse-cursor: pointer;
                             clicked => {
-                                if (root.active-nav != nav2.id) {
-                                    root.active-nav = nav2.id;
-                                    root.trigger-cascade();
-                                }
                                 if (nav2.id == 7 && root.is-desktop && root.inspector-mode == "theme") {
                                     root.inspector-open = false;
                                 }
-                                root.nav-selected(nav2.id);
+                                root.request-nav(nav2.id);
                             }
                         }
                     }
@@ -1372,10 +1530,11 @@ export component AppWindow inherits Window {
                         // Command Palette trigger (borderless surface-2 pill)
                         Rectangle {
                             horizontal-stretch: 0;
-                            y: 10px; height: 32px;
+                            y: 10px + (cp-ta.pressed ? 1px : 0px); height: 32px;
                             border-radius: 8px;
                             background: cp-ta.has-hover ? Theme.surface-3 : Theme.surface-2;
                             animate background { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (cp-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                             HorizontalLayout {
                                 padding-left: root.is-desktop && root.center-w >= 640px ? 10px : 8px;
                                 padding-right: root.is-desktop && root.center-w >= 780px ? 6px : 8px;
@@ -1405,10 +1564,11 @@ export component AppWindow inherits Window {
                         // Refresh (ghost 32×32)
                         Rectangle {
                             horizontal-stretch: 0;
-                            y: 10px; width: 32px; height: 32px;
+                            y: 10px + (rf-ta.pressed && !root.is-loading ? 1px : 0px); width: 32px; height: 32px;
                             border-radius: 8px;
                             background: (!root.is-loading && rf-ta.has-hover) ? Theme.surface-2 : transparent;
                             animate background { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (rf-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                             Icon { x: 8px; y: 8px; name: "sync"; size: 16px; tint: Theme.text-muted; opacity: root.is-loading ? 0.45 : 1.0; }
                             rf-ta := TouchArea {
                                 enabled: !root.is-loading;
@@ -1421,10 +1581,11 @@ export component AppWindow inherits Window {
                         // Privacy toggle (ghost 32×32)
                         Rectangle {
                             horizontal-stretch: 0;
-                            y: 10px; width: 32px; height: 32px;
+                            y: 10px + (pr-ta.pressed ? 1px : 0px); width: 32px; height: 32px;
                             border-radius: 8px;
                             background: Theme.privacy-mode ? Theme.accent-tint : (pr-ta.has-hover ? Theme.surface-2 : transparent);
                             animate background { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (pr-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                             Icon { x: 8px; y: 8px; name: Theme.privacy-mode ? "eye-off" : "eye"; size: 16px; tint: Theme.privacy-mode ? Theme.accent-strong : Theme.text-muted; }
                             pr-ta := TouchArea { Tooltip { text: @markdown("Mode Privasi"); } mouse-cursor: pointer; clicked => { root.toggle-privacy-mode(); } }
                         }
@@ -1432,9 +1593,11 @@ export component AppWindow inherits Window {
                         // The appearance inspector already groups theme, palette, ambient and Kasi.
                         if root.is-desktop : Rectangle {
                             horizontal-stretch: 0;
-                            y: 10px; height: 32px;
+                            y: 10px + (tp-ta.pressed ? 1px : 0px); height: 32px;
                             border-radius: 8px;
                             background: tp-ta.has-hover ? Theme.surface-2 : transparent;
+                            animate background { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (tp-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                             HorizontalLayout {
                                 padding-left: 8px; padding-right: 8px; spacing: 6px;
                                 Icon { y: 8px; name: "settings"; size: 16px; tint: Theme.text-muted; }
@@ -1523,6 +1686,7 @@ export component AppWindow inherits Window {
                                 : Theme.surface-2;
                             opacity: root.ledger-ready ? 1.0 : 0.48;
                             animate background { duration: Theme.t-fast; }
+                            animate y { duration: Theme.reduced-motion ? 0ms : (cta-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                             HorizontalLayout {
                                 padding-left: root.is-desktop ? 12px : 8px;
                                 padding-right: root.is-desktop ? 12px : 8px;
@@ -1606,10 +1770,15 @@ export component AppWindow inherits Window {
                 HorizontalLayout {
                     vertical-stretch: 1;
 
-                    // Main Scrollable Workspace Content
-                    ScrollView {
+                    // Main Scrollable Workspace Content (clipped for PageWipeOverlay)
+                    Rectangle {
                         horizontal-stretch: 1;
                         vertical-stretch: 1;
+                        clip: true;
+
+                    ScrollView {
+                        width: 100%;
+                        height: 100%;
                         content-width: self.visible-width;
 
                         HorizontalLayout {
@@ -1692,10 +1861,9 @@ export component AppWindow inherits Window {
                                 stagger-index: 1;
                                 instant-opacity: true;
                                 clicked => {
-                                    root.active-nav = 1;
                                     root.history-flow-filter = 1;
                                     root.history-flow-changed(1);
-                                    root.nav-selected(1);
+                                    root.request-nav(1);
                                 }
                                 VerticalLayout {
                                     padding-left: 16px;
@@ -1743,10 +1911,9 @@ export component AppWindow inherits Window {
                                 stagger-index: 2;
                                 instant-opacity: true;
                                 clicked => {
-                                    root.active-nav = 1;
                                     root.history-flow-filter = 2;
                                     root.history-flow-changed(2);
-                                    root.nav-selected(1);
+                                    root.request-nav(1);
                                 }
                                 VerticalLayout {
                                     padding-left: 16px;
@@ -2030,11 +2197,7 @@ export component AppWindow inherits Window {
                                             d-rej-ta := TouchArea {
                                                 mouse-cursor: pointer;
                                                 clicked => {
-                                                    if (root.active-nav != 5) {
-                                                        root.active-nav = 5;
-                                                        root.trigger-cascade();
-                                                    }
-                                                    root.nav-selected(5);
+                                                    root.request-nav(5);
                                                 }
                                             }
                                         }
@@ -2084,10 +2247,9 @@ export component AppWindow inherits Window {
                                 entered: root.cascade-entered;
                                 stagger-index: 1;
                                 clicked => {
-                                    root.active-nav = 1;
                                     root.history-flow-filter = 1;
                                     root.history-flow-changed(1);
-                                    root.nav-selected(1);
+                                    root.request-nav(1);
                                 }
                                 VerticalLayout {
                                     padding: root.center-w < 940px ? 16px : 24px;
@@ -2154,10 +2316,9 @@ export component AppWindow inherits Window {
                                 entered: root.cascade-entered;
                                 stagger-index: 2;
                                 clicked => {
-                                    root.active-nav = 1;
                                     root.history-flow-filter = 2;
                                     root.history-flow-changed(2);
-                                    root.nav-selected(1);
+                                    root.request-nav(1);
                                 }
                                 VerticalLayout {
                                     padding: root.center-w < 940px ? 16px : 24px;
@@ -2321,11 +2482,7 @@ export component AppWindow inherits Window {
                                             m-rej-ta := TouchArea {
                                                 mouse-cursor: pointer;
                                                 clicked => {
-                                                    if (root.active-nav != 5) {
-                                                        root.active-nav = 5;
-                                                        root.trigger-cascade();
-                                                    }
-                                                    root.nav-selected(5);
+                                                    root.request-nav(5);
                                                 }
                                             }
                                         }
@@ -2439,6 +2596,11 @@ export component AppWindow inherits Window {
                             confirmed-saldo-text: root.confirmed-saldo-text;
                             pending-net-delta-text: root.pending-net-delta-text;
                             pending-net-delta-sign: root.pending-net-delta-sign;
+                            just-settled-member-id: root.just-settled-member-id;
+                            just-settled-month: root.just-settled-month;
+                            just-settled-year: root.just-settled-year;
+                            just-settled-lunas: root.just-settled-lunas;
+                            just-settled-nonce: root.just-settled-nonce;
 
                             year-stepped(d) => { root.dues-year-stepped(d); }
                             search-changed(q) => { root.dues-search-changed(q); }
@@ -2476,11 +2638,7 @@ export component AppWindow inherits Window {
                             }
                             retry-load() => { root.refresh-requested(); }
                             open-queue() => {
-                                if (root.active-nav != 5) {
-                                    root.active-nav = 5;
-                                    root.trigger-cascade();
-                                }
-                                root.nav-selected(5);
+                                root.request-nav(5);
                             }
                         }
 
@@ -2909,6 +3067,18 @@ export component AppWindow inherits Window {
                     }
                 }
 
+                    PageWipeOverlay {
+                        width: 100%;
+                        height: 100%;
+                        active: root.page-wipe-active;
+                        progress: root.page-wipe-progress;
+                        forward: root.page-wipe-forward;
+                        snapshot: root.page-wipe-snapshot;
+                        win-width: root.width;
+                        win-height: root.height;
+                    }
+                }
+
             // ── ZONE 3: Docked Right Inspector (Wide Desktop >= 1340px) ─────
             if root.dock-inspector && root.inspector-open : RightInspector {
                 width: 312px;
@@ -3059,8 +3229,7 @@ export component AppWindow inherits Window {
                     if (root.ledger-ready) { root.copy-wa-reminder(); }
                 }
                 open-cash-report() => {
-                    root.active-nav = 3;
-                    root.nav-selected(3);
+                    root.request-nav(3);
                 }
                 sync-offline-now() => { root.queue-sync-requested(); }
                 submit-composer() => {
@@ -3142,11 +3311,7 @@ export component AppWindow inherits Window {
                     sb-rej-ta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
-                            if (root.active-nav != 5) {
-                                root.active-nav = 5;
-                                root.trigger-cascade();
-                            }
-                            root.nav-selected(5);
+                            root.request-nav(5);
                         }
                     }
                 }
@@ -3199,11 +3364,7 @@ export component AppWindow inherits Window {
                 TouchArea {
                     mouse-cursor: pointer;
                     clicked => {
-                        if (root.active-nav != m.id) {
-                            root.active-nav = m.id;
-                            root.trigger-cascade();
-                        }
-                        root.nav-selected(m.id);
+                        root.request-nav(m.id);
                     }
                 }
             }
@@ -3506,8 +3667,7 @@ export component AppWindow inherits Window {
                 if (root.ledger-ready) { root.copy-wa-reminder(); }
             }
             open-cash-report() => {
-                root.active-nav = 3;
-                root.nav-selected(3);
+                root.request-nav(3);
             }
             sync-offline-now() => { root.queue-sync-requested(); }
             submit-composer() => {
@@ -3612,8 +3772,7 @@ export component AppWindow inherits Window {
         pending-queue-count: root.pending-queue-count;
         nav-selected(id) => {
             root.closing-modal-id = 0;
-            root.active-nav = id;
-            root.nav-selected(id);
+            root.request-nav(id);
         }
         open-new-composer() => {
             root.closing-modal-id = 0;
@@ -3706,29 +3865,25 @@ export component AppWindow inherits Window {
         }
     }
 
-    // ── Bottom-Center Floating Frosted Bulk Dock (Spring Slide-Up) ──────────
-    if root.is-admin && root.admin-view-mode == "admin" && root.ledger-ready && root.bulk-selected-count > 0 && root.active-nav == 0 && !root.composer-modal-open && !root.quickpay-open && !root.confirm-open : Rectangle {
-        property <bool> dock-entered: Theme.reduced-motion;
-        Timer {
-            interval: 16ms;
-            running: !parent.dock-entered;
-            triggered() => { parent.dock-entered = true; }
-        }
+    // ── Bottom-Center Floating Frosted Bulk Dock (Paired Slide-Up / Slide-Down)
+    if root.dues-dock-mounted : Rectangle {
         height: 48px;
         width: min(bulk-dock-hl.preferred-width, parent.width - 24px);
         x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - (root.is-desktop ? 44px : 80px) + (self.dock-entered ? 0px : 24px);
+        y: parent.height - self.height - (root.is-desktop ? 44px : 80px)
+            + (root.dues-dock-closing ? 28px : (root.dues-dock-entered ? 0px : 24px));
         border-radius: 14px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.96);
-        backdrop-blur: Theme.blur-enabled ? 6px : 0px;
+        background: Theme.blur-enabled
+            ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.96)
+            : Theme.surface;
         border-width: 1px;
         border-color: Theme.accent-border;
-        drop-shadow-blur: 14px;
-        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: Theme.is-gpu ? 14px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 8px : 4px;
         drop-shadow-color: Theme.pop-shadow;
         animate y {
-            duration: Theme.reduced-motion ? 0ms : 220ms;
-            easing: cubic-bezier(0.16, 1, 0.3, 1);
+            duration: Theme.reduced-motion ? 0ms : (root.dues-dock-closing ? 130ms : 210ms);
+            easing: root.dues-dock-closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         bulk-dock-hl := HorizontalLayout {
@@ -3743,12 +3898,33 @@ export component AppWindow inherits Window {
                 size: 16px;
                 tint: Theme.accent-strong;
             }
-            Text {
-                text: root.bulk-selected-count + (root.is-desktop ? " anggota terpilih" : " dipilih");
-                font-size: 12.5px;
-                font-weight: 700;
-                color: Theme.text-main;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 22px;
+                    min-width: 24px;
+                    border-radius: Theme.r-pill;
+                    background: Theme.accent-tint;
+                    HorizontalLayout {
+                        padding-left: 7px; padding-right: 7px;
+                        Text {
+                            text: root.dues-dock-last-count;
+                            font-family: Theme.font-mono;
+                            font-size: 11.5px;
+                            font-weight: 700;
+                            color: Theme.accent-strong;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: root.is-desktop ? "anggota terpilih" : "dipilih";
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: Theme.text-main;
+                    vertical-alignment: center;
+                }
             }
             Rectangle {
                 y: (parent.height - self.height) / 2;
@@ -3757,11 +3933,12 @@ export component AppWindow inherits Window {
                 background: Theme.border.with-alpha(0.6);
             }
             Rectangle {
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + (bd-cancel-ta.pressed ? 1px : 0px);
                 height: root.is-desktop ? 32px : 48px;
                 border-radius: 9px;
                 background: bd-cancel-ta.has-hover ? Theme.surface-2 : transparent;
                 animate background { duration: Theme.t-fast; }
+                animate y { duration: Theme.reduced-motion ? 0ms : (bd-cancel-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                 HorizontalLayout {
                     padding-left: 10px; padding-right: 10px;
                     Text {
@@ -3773,16 +3950,18 @@ export component AppWindow inherits Window {
                     }
                 }
                 bd-cancel-ta := TouchArea {
-                    mouse-cursor: pointer;
+                    enabled: !root.dues-dock-closing;
+                    mouse-cursor: self.enabled ? pointer : default;
                     clicked => { root.clear-bulk-selection(); }
                 }
             }
             Rectangle {
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + (bd-go-ta.pressed ? 1px : 0px);
                 height: root.is-desktop ? 32px : 48px;
                 border-radius: 9px;
                 background: bd-go-ta.has-hover ? Theme.accent-strong : Theme.accent;
                 animate background { duration: Theme.t-fast; }
+                animate y { duration: Theme.reduced-motion ? 0ms : (bd-go-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 12px;
                     Text {
@@ -3794,7 +3973,8 @@ export component AppWindow inherits Window {
                     }
                 }
                 bd-go-ta := TouchArea {
-                    mouse-cursor: pointer;
+                    enabled: !root.dues-dock-closing;
+                    mouse-cursor: self.enabled ? pointer : default;
                     clicked => {
                         root.composer-is-edit = false;
                         root.composer-active-tab = 0;
@@ -3965,29 +4145,25 @@ export component AppWindow inherits Window {
         }
     }
 
-    // ── Bottom-Center Floating Frosted Bulk Dock (Riwayat Bulk Delete Spring)
-    if root.is-admin && root.admin-view-mode == "admin" && root.ledger-ready && root.history-bulk-count > 0 && root.active-nav == 1 && !root.composer-modal-open && !root.quickpay-open && !root.confirm-open : Rectangle {
-        property <bool> hdock-entered: Theme.reduced-motion;
-        Timer {
-            interval: 16ms;
-            running: !parent.hdock-entered;
-            triggered() => { parent.hdock-entered = true; }
-        }
+    // ── Bottom-Center Floating Frosted Bulk Dock (Riwayat Paired Slide) ─────
+    if root.hist-dock-mounted : Rectangle {
         height: 48px;
         width: min(hbd-hl.preferred-width, parent.width - 24px);
         x: (parent.width - self.width) / 2;
-        y: parent.height - self.height - (root.is-desktop ? 44px : 80px) + (self.hdock-entered ? 0px : 24px);
+        y: parent.height - self.height - (root.is-desktop ? 44px : 80px)
+            + (root.hist-dock-closing ? 28px : (root.hist-dock-entered ? 0px : 24px));
         border-radius: 14px;
-        background: Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.96);
-        backdrop-blur: Theme.blur-enabled ? 6px : 0px;
+        background: Theme.blur-enabled
+            ? Theme.surface.with-alpha(Theme.dark-mode ? 0.92 : 0.96)
+            : Theme.surface;
         border-width: 1px;
         border-color: Theme.danger-border;
-        drop-shadow-blur: 14px;
-        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: Theme.is-gpu ? 14px : 6px;
+        drop-shadow-offset-y: Theme.is-gpu ? 8px : 4px;
         drop-shadow-color: Theme.pop-shadow;
         animate y {
-            duration: Theme.reduced-motion ? 0ms : 220ms;
-            easing: cubic-bezier(0.16, 1, 0.3, 1);
+            duration: Theme.reduced-motion ? 0ms : (root.hist-dock-closing ? 130ms : 210ms);
+            easing: root.hist-dock-closing ? cubic-bezier(0.4, 0, 1, 1) : cubic-bezier(0.16, 1, 0.3, 1);
         }
 
         hbd-hl := HorizontalLayout {
@@ -4002,12 +4178,33 @@ export component AppWindow inherits Window {
                 size: 16px;
                 tint: Theme.danger;
             }
-            Text {
-                text: root.history-bulk-count + " transaksi terpilih";
-                font-size: 12.5px;
-                font-weight: 700;
-                color: Theme.text-main;
-                vertical-alignment: center;
+            HorizontalLayout {
+                spacing: 6px;
+                Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    height: 22px;
+                    min-width: 24px;
+                    border-radius: Theme.r-pill;
+                    background: Theme.danger-bg;
+                    HorizontalLayout {
+                        padding-left: 7px; padding-right: 7px;
+                        Text {
+                            text: root.hist-dock-last-count;
+                            font-family: Theme.font-mono;
+                            font-size: 11.5px;
+                            font-weight: 700;
+                            color: Theme.danger;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                Text {
+                    text: "transaksi terpilih";
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: Theme.text-main;
+                    vertical-alignment: center;
+                }
             }
             Rectangle {
                 y: (parent.height - self.height) / 2;
@@ -4016,11 +4213,12 @@ export component AppWindow inherits Window {
                 background: Theme.border.with-alpha(0.6);
             }
             Rectangle {
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + (hbd-cancel-ta.pressed ? 1px : 0px);
                 height: 32px;
                 border-radius: 9px;
                 background: hbd-cancel-ta.has-hover ? Theme.surface-2 : transparent;
                 animate background { duration: Theme.t-fast; }
+                animate y { duration: Theme.reduced-motion ? 0ms : (hbd-cancel-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                 HorizontalLayout {
                     padding-left: 10px; padding-right: 10px;
                     Text {
@@ -4032,16 +4230,18 @@ export component AppWindow inherits Window {
                     }
                 }
                 hbd-cancel-ta := TouchArea {
-                    mouse-cursor: pointer;
+                    enabled: !root.hist-dock-closing;
+                    mouse-cursor: self.enabled ? pointer : default;
                     clicked => { root.history-bulk-clear(); }
                 }
             }
             Rectangle {
-                y: (parent.height - self.height) / 2;
+                y: (parent.height - self.height) / 2 + (hbd-del-ta.pressed ? 1px : 0px);
                 height: 32px;
                 border-radius: 9px;
                 background: hbd-del-ta.has-hover ? Theme.danger-strong : Theme.danger;
                 animate background { duration: Theme.t-fast; }
+                animate y { duration: Theme.reduced-motion ? 0ms : (hbd-del-ta.pressed ? 0ms : 110ms); easing: cubic-bezier(0.22, 1, 0.36, 1); }
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 12px;
                     Text {
@@ -4053,7 +4253,8 @@ export component AppWindow inherits Window {
                     }
                 }
                 hbd-del-ta := TouchArea {
-                    mouse-cursor: pointer;
+                    enabled: !root.hist-dock-closing;
+                    mouse-cursor: self.enabled ? pointer : default;
                     clicked => { root.history-bulk-delete-requested(); }
                 }
             }

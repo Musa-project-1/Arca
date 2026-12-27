@@ -470,6 +470,7 @@ pub enum HapticKind {
     LightTick,
     Success,
     Error,
+    SelectionTick,
 }
 
 pub fn trigger_haptic(kind: HapticKind, enabled: bool) {
@@ -543,6 +544,14 @@ fn trigger_android_haptic(kind: HapticKind) -> jni::errors::Result<()> {
             .call_method(&vibrator, "hasAmplitudeControl", "()Z", &[])?
             .z()?;
         let effect = match kind {
+            HapticKind::SelectionTick => env
+                .call_static_method(
+                    "android/os/VibrationEffect",
+                    "createOneShot",
+                    "(JI)Landroid/os/VibrationEffect;",
+                    &[JValue::Long(8), JValue::Int(if has_amp { 45 } else { -1 })],
+                )?
+                .l()?,
             HapticKind::LightTick => env
                 .call_static_method(
                     "android/os/VibrationEffect",
@@ -1444,9 +1453,23 @@ mod tests {
         let reloaded = AppPreferences::load_from(&saved_path);
         assert!(!reloaded.haptics_enabled);
 
-        for kind in [HapticKind::LightTick, HapticKind::Success, HapticKind::Error] {
+        for kind in [
+            HapticKind::LightTick,
+            HapticKind::Success,
+            HapticKind::Error,
+            HapticKind::SelectionTick,
+        ] {
             trigger_haptic(kind, false);
             trigger_haptic(kind, true);
+        }
+    }
+
+    #[test]
+    fn selection_tick_haptic_is_noop_on_non_android() {
+        #[cfg(not(target_os = "android"))]
+        {
+            trigger_haptic(HapticKind::SelectionTick, false);
+            trigger_haptic(HapticKind::SelectionTick, true);
         }
     }
 }
