@@ -9106,7 +9106,7 @@ pub fn request_delete_audit_entry(
     if tid.is_empty() || ui.get_audit_mutating() {
         return;
     }
-    let gid = {
+    let group_label = {
         let mut c = ctrl.borrow_mut();
         if !c.is_effective_admin() || !c.client.is_super_admin() || c.active_group_id.is_empty() {
             c.push_toast(
@@ -9119,12 +9119,17 @@ pub fn request_delete_audit_entry(
             return;
         }
         let gid = c.active_group_id.clone();
+        let group_label = if c.active_group_name.trim().is_empty() {
+            gid.clone()
+        } else {
+            c.active_group_name.trim().to_owned()
+        };
         c.pending_confirm = PendingConfirm::DeleteAuditEntry {
-            group_id: gid.clone(),
+            group_id: gid,
             id_log: tid.to_owned(),
             label: label.trim().to_owned(),
         };
-        gid
+        group_label
     };
     let clean_label = if label.trim().is_empty() {
         "Entri Audit"
@@ -9135,9 +9140,9 @@ pub fn request_delete_audit_entry(
         ui,
         2,
         "Hapus Entri Log Audit?",
-        "Tindakan ini permanen dan hanya tersedia untuk Super Admin. Tahan tombol untuk mengonfirmasi.",
-        &format!("{clean_label} · Grup {gid}"),
-        "Tahan untuk Hapus",
+        "Tindakan ini permanen dan hanya tersedia untuk Super Admin.",
+        &format!("{clean_label} · Grup {group_label}"),
+        "Hapus Entri",
     );
 }
 
@@ -9150,7 +9155,7 @@ pub fn request_clear_audit_log(ctrl: &SharedController, ui: &AppWindow, mode: &s
     if ui.get_audit_mutating() {
         return;
     }
-    let gid = {
+    let group_label = {
         let mut c = ctrl.borrow_mut();
         if !c.is_effective_admin() || !c.client.is_super_admin() || c.active_group_id.is_empty() {
             c.push_toast(
@@ -9163,11 +9168,16 @@ pub fn request_clear_audit_log(ctrl: &SharedController, ui: &AppWindow, mode: &s
             return;
         }
         let gid = c.active_group_id.clone();
+        let group_label = if c.active_group_name.trim().is_empty() {
+            gid.clone()
+        } else {
+            c.active_group_name.trim().to_owned()
+        };
         c.pending_confirm = PendingConfirm::ClearAuditLog {
-            group_id: gid.clone(),
+            group_id: gid,
             mode: clean_mode.to_owned(),
         };
-        gid
+        group_label
     };
     let scope_msg = if clean_mode == "all" {
         "Semua entri log audit grup ini akan dihapus permanen. 1 catatan BERSIHKAN_AUDIT tetap tercatat demi transparansi."
@@ -9175,9 +9185,9 @@ pub fn request_clear_audit_log(ctrl: &SharedController, ui: &AppWindow, mode: &s
         "Entri log audit lebih dari 30 hari akan dihapus permanen. 1 catatan BERSIHKAN_AUDIT tetap tercatat demi transparansi."
     };
     let detail = if clean_mode == "all" {
-        format!("Cakupan: Semua entri · Grup {gid}")
+        format!("Cakupan: Semua entri · Grup {group_label}")
     } else {
-        format!("Cakupan: Lebih dari 30 hari · Grup {gid}")
+        format!("Cakupan: Lebih dari 30 hari · Grup {group_label}")
     };
     open_confirm_dialog(
         ui,
@@ -9185,7 +9195,7 @@ pub fn request_clear_audit_log(ctrl: &SharedController, ui: &AppWindow, mode: &s
         "Bersihkan Log Audit?",
         scope_msg,
         &detail,
-        "Tahan untuk Bersihkan",
+        "Bersihkan",
     );
 }
 
