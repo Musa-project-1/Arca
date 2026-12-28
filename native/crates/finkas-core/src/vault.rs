@@ -61,8 +61,8 @@ impl SecretVault for MemoryVault {
 pub struct KeyringVault;
 
 #[cfg(not(target_os = "android"))]
-fn entry(key: &str) -> Result<keyring::Entry> {
-    Ok(keyring::Entry::new("id.finkas.app", checked(key)?)?)
+fn entry(key: &str) -> Result<keyring::v1::Entry> {
+    Ok(keyring::v1::Entry::new("id.finkas.app", checked(key)?)?)
 }
 
 #[cfg(not(target_os = "android"))]
@@ -73,7 +73,7 @@ impl SecretVault for KeyringVault {
     fn get(&self, key: &str) -> Result<Option<String>> {
         match entry(key)?.get_secret() {
             Ok(value) => Ok(Some(String::from_utf8(value)?)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring::v1::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.into()),
         }
     }
@@ -82,7 +82,7 @@ impl SecretVault for KeyringVault {
     }
     fn delete(&mut self, key: &str) -> Result<()> {
         match entry(key)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring::v1::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.into()),
         }
     }
@@ -233,10 +233,15 @@ pub fn platform_vault(_dir: &Path) -> Result<Box<dyn SecretVault>> {
     #[cfg(target_os = "linux")]
     {
         let keyring_available = std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some()
-            && !matches!(
-                entry("admin_role")?.get_secret(),
-                Err(keyring::Error::PlatformFailure(_))
-            );
+            && keyring::v1::Entry::store_status().is_ok()
+            && match entry("admin_role") {
+                Ok(e) => !matches!(
+                    e.get_secret(),
+                    Err(keyring::v1::Error::PlatformFailure(_)
+                        | keyring::v1::Error::NoDefaultStore)
+                ),
+                Err(_) => false,
+            };
         if keyring_available {
             if _dir.exists() {
                 let _ = migrate_file_vault_to_keyring(_dir);

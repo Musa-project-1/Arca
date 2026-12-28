@@ -21,7 +21,7 @@ tempfile.workspace = true
 url = "2"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
+keyring = "4.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
