@@ -1,9 +1,9 @@
 {
   "name": "finkas",
-  "version": "1.0.0",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
-  "description": "Finkas - Modern PWA Kas & Iuran",
+  "description": "Arca - Modern PWA Kas & Iuran",
   "engines": {
     "node": "24.x"
   },

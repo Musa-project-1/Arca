@@ -36,7 +36,7 @@ const indexHtml = `<!DOCTYPE html>
   <link rel="apple-touch-icon" href="icons/icon-192.png">
 
   <link rel="stylesheet" href="fonts/phosphor/phosphor.css">
-  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${v}">
 </head>
 <body data-palette="cobalt" data-canvas="aurora" data-workspace-state="loading">
   <script src="src/workspace-boot-theme.js?v=${v}"></script>
@@ -66,7 +66,7 @@ const onboardingHtml = `<!DOCTYPE html>
   <meta name="twitter:title" content="Arca - Pembukuan Kas Komunitas Modern &amp; Terbuka">
   <meta name="twitter:description" content="Pembukuan kas kelompok yang sederhana, rapi, dan terbuka.">
   <meta name="twitter:image" content="icons/icon-512.png">
-  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${v}">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -90,7 +90,7 @@ const privacyHtml = `<!DOCTYPE html>
   <title>Kebijakan Privasi - Arca</title>
   <meta name="description" content="Kebijakan Privasi dan Perlindungan Data Aplikasi Pembukuan Kas Arca.">
   <meta name="theme-color" content="#EAEFF5">
-  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=${v}">
   <link rel="stylesheet" href="fonts/phosphor/phosphor.css">
 </head>
 <body class="privacy-page" data-palette="cobalt" data-canvas="aurora">

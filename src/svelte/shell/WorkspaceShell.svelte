@@ -22,6 +22,8 @@
   import { openGroupPicker } from '../handlers/groups';
   import { filterDuesStatus } from '../stores/rekap.svelte';
   import { showSpotlightDetail, getPinnedMemberId, setMemberPin } from '../stores/spotlight.svelte';
+  import brandLogoLight from '../../../icons/icon-light-192.svg';
+  import brandLogoDark from '../../../icons/icon-192.svg';
 
   let { modals }: { modals?: Snippet } = $props();
 
@@ -144,8 +146,8 @@
     <div class="hybrid-topbar-inner">
       <div class="header-left">
         <button type="button" class="brand-link connection-status" id="btn-about" data-action="open-about" title="Tentang Arca" aria-label="Arca: Status Online" onclick={onOpenAbout}>
-          <img src="icons/icon-light-192.svg" alt="Logo Arca" class="brand-logo-img brand-logo-light">
-          <img src="icons/icon-192.svg" alt="Logo Arca" class="brand-logo-img brand-logo-dark">
+          <img src={brandLogoLight} alt="Logo Arca" class="brand-logo-img brand-logo-light">
+          <img src={brandLogoDark} alt="Logo Arca" class="brand-logo-img brand-logo-dark">
           <span class="status-dot"></span>
           <span class="workspace-brand"><strong>Arca</strong><small>Buku Kas Digital</small></span>
         </button>

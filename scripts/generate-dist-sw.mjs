@@ -31,7 +31,7 @@ export function generateDistServiceWorker(rootDir, distDir) {
   const assetsDir = path.join(distDir, 'assets');
   const emittedAssets = fs.existsSync(assetsDir)
     ? fs.readdirSync(assetsDir)
-        .filter((name) => /\.(js|css)$/.test(name) && !name.endsWith('.map'))
+        .filter((name) => /\.(js|css|svg)$/.test(name) && !name.endsWith('.map'))
         .sort()
         .map((name) => `assets/${name}`)
     : [];

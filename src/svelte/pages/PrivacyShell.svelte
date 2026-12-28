@@ -1,8 +1,13 @@
+<script>
+  import brandLogoLight from '../../../icons/icon-light-192.svg';
+  import brandLogoDark from '../../../icons/icon-192.svg';
+</script>
+
   <header class="privacy-topbar">
     <div class="privacy-topbar-inner">
       <a href="index.html" class="privacy-brand-link">
-        <img src="icons/icon-light-192.svg" alt="Logo Arca" class="brand-logo-light">
-        <img src="icons/icon-192.svg" alt="Logo Arca" class="brand-logo-dark">
+        <img src={brandLogoLight} alt="Logo Arca" class="brand-logo-light">
+        <img src={brandLogoDark} alt="Logo Arca" class="brand-logo-dark">
         <span class="privacy-brand-name">Arca</span>
         <span class="privacy-brand-sep" aria-hidden="true">/</span>
         <span class="privacy-brand-crumb" data-i18n="crumb">Privasi</span>

@@ -4,11 +4,13 @@
   import { appStore } from '../../stores/app.svelte';
   import { closeModal } from '../../ui/modal';
   import { handleStealthBadgeClick, logoutAdminAction } from '../../handlers/auth';
+  import brandLogoDark from '../../../../icons/icon-192.svg';
+  import brandLogoLight from '../../../../icons/icon-light-192.svg';
 
   const nativeApp = isNativeApp();
   let runtime = $state.raw(nativeApp ? getCachedRuntimeInfo() : null);
   if (nativeApp) void nativeRuntimeInfo().then(info => runtime = info).catch(() => {});
-  const version = $derived(nativeApp ? runtime?.version || '1.1.0' : '1.0.0');
+  const version = $derived(nativeApp ? runtime?.version || '2.2.0' : '2.2.0');
   const platform = $derived(runtime?.platform || '');
 
   const onClose = (id: string) => (e: MouseEvent) => { e.stopPropagation(); closeModal(id); };
@@ -138,8 +140,8 @@
         </button>
 
         <div class="about-logo-frame">
-          <img src="icons/icon-192.svg" alt="Logo Arca" class="about-logo brand-logo-dark">
-          <img src="icons/icon-light-192.svg" alt="Logo Arca" class="about-logo brand-logo-light">
+          <img src={brandLogoDark} alt="Logo Arca" class="about-logo brand-logo-dark">
+          <img src={brandLogoLight} alt="Logo Arca" class="about-logo brand-logo-light">
         </div>
 
         <div class="about-title-row">

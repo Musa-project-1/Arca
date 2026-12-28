@@ -1,11 +1,16 @@
+<script>
+  import brandLogoLight from '../../../icons/icon-light-192.svg';
+  import brandLogoDark from '../../../icons/icon-192.svg';
+</script>
+
   <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
 
   <!-- 1. Sticky Glass Navbar -->
   <header class="landing-nav" id="landing-nav">
     <div class="nav-inner">
       <a href="#hero" class="nav-brand" id="nav-brand-home">
-        <img src="icons/icon-light-192.svg" alt="Logo Arca" class="brand-logo-img logo-light" width="32" height="32">
-        <img src="icons/icon-192.svg" alt="Logo Arca" class="brand-logo-img logo-dark" width="32" height="32">
+        <img src={brandLogoLight} alt="Logo Arca" class="brand-logo-img logo-light" width="32" height="32">
+        <img src={brandLogoDark} alt="Logo Arca" class="brand-logo-img logo-dark" width="32" height="32">
         <span class="brand-title">Arca</span>
       </a>
 
