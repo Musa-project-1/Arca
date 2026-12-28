@@ -4,9 +4,9 @@
   <header class="landing-nav" id="landing-nav">
     <div class="nav-inner">
       <a href="#hero" class="nav-brand" id="nav-brand-home">
-        <img src="icons/icon-light-192.svg" alt="Logo Finkas" class="brand-logo-img logo-light" width="32" height="32">
-        <img src="icons/icon-192.svg" alt="Logo Finkas" class="brand-logo-img logo-dark" width="32" height="32">
-        <span class="brand-title">Finkas</span>
+        <img src="icons/icon-light-192.svg" alt="Logo Arca" class="brand-logo-img logo-light" width="32" height="32">
+        <img src="icons/icon-192.svg" alt="Logo Arca" class="brand-logo-img logo-dark" width="32" height="32">
+        <span class="brand-title">Arca</span>
       </a>
 
       <nav class="nav-links" id="nav-links" aria-label="Navigasi utama">
@@ -213,7 +213,7 @@
       </section>
 
       <!-- 4. Quiet Trust Band -->
-      <section class="trust-band" aria-label="Keunggulan Operasional Finkas">
+      <section class="trust-band" aria-label="Keunggulan Operasional Arca">
         <div class="trust-band-inner" data-lp-reveal="fade">
           <div class="trust-stat"><i class="ph-fill ph-cloud-slash" aria-hidden="true"></i><span class="trust-stat-label">100% OFFLINE-FIRST</span></div>
           <div class="trust-band-sep" aria-hidden="true"></div>
@@ -229,11 +229,11 @@
       <section id="fitur" class="landing-section" data-lp-journey="land-in">
         <div class="section-header">
           <h2>Dirancang Khusus untuk Pengurus Kas</h2>
-          <p>Pilih setiap alur di indeks kiri untuk menguji langsung cara kerja Finkas di panel kanan.</p>
+          <p>Pilih setiap alur di indeks kiri untuk menguji langsung cara kerja Arca di panel kanan.</p>
         </div>
 
         <div class="dossier-shell" data-lp-reveal="fade">
-          <div class="dossier-list" role="tablist" aria-label="Indeks kemampuan Finkas">
+          <div class="dossier-list" role="tablist" aria-label="Indeks kemampuan Arca">
             <span class="dossier-indicator" id="dossier-indicator" aria-hidden="true"></span>
 
             <button type="button" class="dossier-row is-active" role="tab" id="tab-dossier-0" aria-selected="true" aria-controls="panel-dossier-0" data-dossier-tab="0">
@@ -430,7 +430,7 @@ Update WIB   : Terkunci UTC+7</pre>
       <!-- 7. Live Simulator & Thermal Receipt Feed -->
       <section id="demo-simulator" class="landing-section">
         <div class="section-header">
-          <h2>Coba Langsung Kecepatan Finkas</h2>
+          <h2>Coba Langsung Kecepatan Arca</h2>
           <p>Uji pembaruan saldo kas dan status iuran anggota secara langsung di halaman ini.</p>
         </div>
 
@@ -477,7 +477,7 @@ Update WIB   : Terkunci UTC+7</pre>
           </div>
           <div class="faq-card">
             <button type="button" class="faq-trigger" id="faq-btn-3" aria-expanded="false" aria-controls="faq-panel-3"><span>Bagaimana jika bendahara mencatat saat tidak ada koneksi internet?</span><i class="ph-bold ph-caret-down faq-caret" aria-hidden="true"></i></button>
-            <div class="faq-body" id="faq-panel-3" role="region" aria-labelledby="faq-btn-3"><div class="faq-body-inner"><p>Finkas bekerja offline-first. Anda tetap dapat mencatat kas di lapangan; transaksi tersimpan aman di antrean lokal IndexedDB beserta ID grup dan otomatis tersinkronisasi saat koneksi kembali stabil.</p></div></div>
+            <div class="faq-body" id="faq-panel-3" role="region" aria-labelledby="faq-btn-3"><div class="faq-body-inner"><p>Arca bekerja offline-first. Anda tetap dapat mencatat kas di lapangan; transaksi tersimpan aman di antrean lokal IndexedDB beserta ID grup dan otomatis tersinkronisasi saat koneksi kembali stabil.</p></div></div>
           </div>
           <div class="faq-card">
             <button type="button" class="faq-trigger" id="faq-btn-4" aria-expanded="false" aria-controls="faq-panel-4"><span>Apakah laporan bisa dibagikan langsung ke grup WhatsApp?</span><i class="ph-bold ph-caret-down faq-caret" aria-hidden="true"></i></button>
@@ -490,7 +490,7 @@ Update WIB   : Terkunci UTC+7</pre>
       <div class="cta-section-wrap">
         <section class="landing-cta-banner" data-lp-reveal="fade">
           <h2>Kelola Kas Komunitas Lebih Rapi Hari Ini</h2>
-          <p>Mulai gunakan Finkas untuk pencatatan kas yang jujur, terbuka, dan bebas rekap manual.</p>
+          <p>Mulai gunakan Arca untuk pencatatan kas yang jujur, terbuka, dan bebas rekap manual.</p>
           <button type="button" class="btn-cta-inverted" id="btn-to-list-bottom"><span>PILIH GRUP KAS SEKARANG</span><i class="ph-bold ph-arrow-right" aria-hidden="true"></i></button>
         </section>
       </div>
@@ -500,7 +500,7 @@ Update WIB   : Terkunci UTC+7</pre>
         <div class="footer-shell">
           <div class="footer-top-grid">
             <div class="footer-brand-col">
-              <div class="footer-brand-name">Finkas</div>
+              <div class="footer-brand-name">Arca</div>
               <p class="footer-brand-tagline">Pembukuan kas komunitas yang tenang, jujur, dan terbuka.</p>
               <div class="footer-wib-badge">
                 <span class="footer-wib-dot" aria-hidden="true"></span>
@@ -524,17 +524,17 @@ Update WIB   : Terkunci UTC+7</pre>
           </div>
 
           <div class="footer-wordmark-wrap">
-            <button type="button" class="footer-wordmark-btn" id="footer-wordmark-btn" aria-label="Finkas — Verifikasi riak buku kas">
+            <button type="button" class="footer-wordmark-btn" id="footer-wordmark-btn" aria-label="Arca — Verifikasi riak buku kas">
               <span class="footer-wordmark-stage" id="footer-wordmark-stage" aria-hidden="true">
-                <span class="footer-wordmark-outline">Finkas</span>
-                <span class="footer-wordmark-fill">Finkas</span>
+                <span class="footer-wordmark-outline">Arca</span>
+                <span class="footer-wordmark-fill">Arca</span>
               </span>
             </button>
             <div class="footer-seal-pill" id="footer-seal-pill" aria-live="polite">KLIK WORDMARK UNTUK VERIFIKASI RIAK KAS</div>
           </div>
 
           <div class="footer-bottom-row">
-            <span class="footer-copy">&copy; 2026 FINKAS &middot; PEMBUKUAN KAS KOMUNITAS</span>
+            <span class="footer-copy">&copy; 2026 ARCA &middot; PEMBUKUAN KAS KOMUNITAS</span>
             <span class="footer-copy">100% OFFLINE-FIRST &middot; ASIA/JAKARTA (UTC+7)</span>
           </div>
         </div>

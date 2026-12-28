@@ -213,7 +213,7 @@ export async function checkForUpdate() {
   if (hasUpdate) {
     if (isNativeApp() && !currentState.hasRemoteUpdate && lastNotifiedAt.get(checkGroupId) !== updatedAt) {
       lastNotifiedAt.set(checkGroupId, updatedAt);
-      void nativeNotify('Finkas — Data Kas Diperbarui', 'Ada catatan kas baru dari pengurus lain. Buka Finkas untuk memuat ulang.').catch(() => {});
+      void nativeNotify('Arca — Data Kas Diperbarui', 'Ada catatan kas baru dari pengurus lain. Buka Arca untuk memuat ulang.').catch(() => {});
     }
     markHasUpdate(checkGroupId);
   }

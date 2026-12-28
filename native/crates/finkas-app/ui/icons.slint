@@ -87,8 +87,10 @@ export component Icon inherits Rectangle {
 
 export component BrandLogo inherits Image {
     in property <bool> dark: Theme.dark-mode;
+    in property <color> tint: root.dark ? Theme.sidebar-active-text : Theme.accent;
     source: root.dark
         ? @image-url("../assets/finkas-logo-dark.svg")
         : @image-url("../assets/finkas-logo-light.svg");
+    colorize: root.tint;
     image-fit: contain;
 }

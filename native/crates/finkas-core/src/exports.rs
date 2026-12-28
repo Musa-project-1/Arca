@@ -344,7 +344,7 @@ pub fn build_self_pay_draft(
     };
 
     let group_label = if group_name.trim().is_empty() {
-        "Finkas"
+        "Arca"
     } else {
         group_name.trim()
     };
@@ -441,7 +441,7 @@ fn receipt_rows(state: &LedgerState, trx: &Transaksi, pending: bool) -> Vec<(&'s
 /// Format plain-text digital transaction receipt matching `handlers/receipt.ts`.
 pub fn format_receipt_text(state: &LedgerState, group_name: &str, trx: &Transaksi) -> String {
     let group_label = if group_name.trim().is_empty() {
-        "Finkas"
+        "Arca"
     } else {
         group_name.trim()
     };
@@ -474,7 +474,7 @@ pub fn format_receipt_text(state: &LedgerState, group_name: &str, trx: &Transaks
 /// Format printable HTML transaction receipt matching `handlers/receipt.ts` + `handlers/export.ts`.
 pub fn format_receipt_html(state: &LedgerState, group_name: &str, trx: &Transaksi) -> String {
     let group_label = if group_name.trim().is_empty() {
-        "Finkas"
+        "Arca"
     } else {
         group_name.trim()
     };
@@ -513,7 +513,7 @@ pub fn format_receipt_html(state: &LedgerState, group_name: &str, trx: &Transaks
   .receipt-rows dd{{margin:0;overflow-wrap:anywhere}}.receipt-footer{{border-top:1px dashed;padding-top:8px}}
   .receipt-seal{{display:flex;align-items:center;gap:8px;border:1.5px solid;padding:7px;width:fit-content;margin:12px auto 0;border-radius:8px}}
   .receipt-seal[data-tone="verified"]{{color:#174ea6}}
-</style></head><body><header><h1>Finkas · Bukti Transaksi</h1><p>{} · {}</p></header>
+</style></head><body><header><h1>Arca · Bukti Transaksi</h1><p>{} · {}</p></header>
 <div class="receipt-meta"><span>{}</span> · <span>{}</span></div>
 <p class="receipt-amount" data-flow="{}">{sign}{}</p>
 <dl class="receipt-rows">{rows_html}</dl>
@@ -609,7 +609,7 @@ pub fn format_annual_recap_html(
         )
     };
     let group_label = if group_name.trim().is_empty() {
-        "Finkas"
+        "Arca"
     } else {
         group_name.trim()
     };
@@ -746,7 +746,7 @@ pub fn format_monthly_report_html(
 </div>
 <table><thead><tr><th style="width:30px;text-align:center;">No</th><th style="width:110px;">Waktu (WIB)</th><th style="width:90px;">ID Transaksi</th><th>Kategori</th><th>Anggota</th><th>Keterangan</th><th style="text-align:right;width:90px;">Masuk</th><th style="text-align:right;width:90px;">Keluar</th><th style="text-align:right;width:95px;">Saldo</th></tr></thead>
 <tbody>{detail_rows_html}</tbody></table>
-<div style="margin-top:40px;display:flex;justify-content:space-between;font-size:12px;"><div><p style="color:#64748b;font-size:11px;">Dicetak otomatis melalui sistem Finkas.<br>Kebenaran data sesuai dengan transaksi tercatat.</p></div><div style="text-align:center;width:200px;"><p>Mengetahui,</p><div style="height:50px;"></div><p><b>Pengurus Kas</b></p></div></div>
+<div style="margin-top:40px;display:flex;justify-content:space-between;font-size:12px;"><div><p style="color:#64748b;font-size:11px;">Dicetak otomatis melalui sistem Arca.<br>Kebenaran data sesuai dengan transaksi tercatat.</p></div><div style="text-align:center;width:200px;"><p>Mengetahui,</p><div style="height:50px;"></div><p><b>Pengurus Kas</b></p></div></div>
 </body></html>"#,
         format_rp_spaced_i128(report.opening_balance),
         format_rp_spaced_i128(report.closing_balance),

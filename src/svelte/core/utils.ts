@@ -354,7 +354,7 @@ export const setConnectionStatus = (isOnline: boolean) => {
   document.querySelectorAll('.connection-status').forEach((badge) => {
     badge.classList.toggle('offline', !isOnline);
     const statusLabel = isOnline ? 'Online' : 'Offline';
-    badge.setAttribute('aria-label', `Finkas: ${statusLabel}`);
+    badge.setAttribute('aria-label', `Arca: ${statusLabel}`);
   });
 };
 

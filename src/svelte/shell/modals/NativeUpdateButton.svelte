@@ -9,10 +9,10 @@
     try {
       const result = await nativeCheckUpdate();
       if (!result.available) {
-        showToast(`Finkas sudah menggunakan versi terbaru (v${result.currentVersion}).`, 'success');
+        showToast(`Arca sudah menggunakan versi terbaru (v${result.currentVersion}).`, 'success');
         return;
       }
-      const message = `Finkas v${result.latestVersion?.replace(/^v/i, '')} tersedia.`;
+      const message = `Arca v${result.latestVersion?.replace(/^v/i, '')} tersedia.`;
       if (!result.canInstallInApp) {
         showToast(message, 'info', { action: {
           label: 'Unduh Rilis',

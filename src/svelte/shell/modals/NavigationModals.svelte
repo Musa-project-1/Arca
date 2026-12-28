@@ -157,7 +157,7 @@
             <button type="button" class="nav-item" id="btn-pwa-install" data-action="install-pwa" style="display: none;" data-keywords="install pasang pwa aplikasi hp home screen" onclick={onInstallPwa}>
               <span class="nav-ico is-accent"><i class="ph ph-device-mobile" aria-hidden="true"></i></span>
               <div class="nav-item-content">
-                <span class="nav-txt" data-i18n="nav.pwa.title">Instal Aplikasi Finkas</span>
+                <span class="nav-txt" data-i18n="nav.pwa.title">Instal Aplikasi Arca</span>
                 <small class="nav-sub" data-i18n="nav.pwa.sub">Tambahkan pintasan aplikasi ke layar utama perangkat</small>
               </div>
               <i class="ph ph-caret-right nav-chev" aria-hidden="true"></i>
@@ -184,7 +184,7 @@
       <div class="hybrid-settings-footer command-hub-footer">
         <div class="command-footer-status">
           <span class="status-indicator-dot" aria-hidden="true"></span>
-          <span id="command-footer-group" class="command-footer-text">{appStore.activeGroupName || 'Finkas Cloud'}</span>
+          <span id="command-footer-group" class="command-footer-text">{appStore.activeGroupName || 'Arca Cloud'}</span>
         </div>
         <div class="command-footer-hints" aria-hidden="true">
           <span class="command-hint-key">↑↓</span>

@@ -54,15 +54,15 @@ Section: office
 Priority: optional
 Architecture: amd64
 Installed-Size: ${INSTALLED_KB}
-Maintainer: Finkas <noreply@finkas.app>
+Maintainer: Arca <noreply@finkas.app>
 Depends: libc6, libxkbcommon0, libwayland-client0, libx11-6, libgl1, libfontconfig1, libgtk-3-0t64 | libgtk-3-0, libayatana-appindicator3-1 | libappindicator3-1, libsecret-1-0, libdbus-1-3, libssl3t64 | libssl3
 Description: Offline-first organization cash ledger and dues matrix
- Finkas Native v2 is a pure Rust + Slint desktop application for managing
+ Arca Native is a pure Rust + Slint desktop application for managing
  organization cash flow, member dues, receipts, and offline-first sync.
 EOF
 chmod 0644 "${DEB_ROOT}/DEBIAN/control"
 
-DEB_OUT="${OUT_DIR}/Finkas_${VERSION}_amd64.deb"
+DEB_OUT="${OUT_DIR}/Arca_${VERSION}_amd64.deb"
 dpkg-deb --build --root-owner-group "$DEB_ROOT" "$DEB_OUT"
 echo "Created: $DEB_OUT"
 
@@ -84,13 +84,13 @@ Version:        ${RPM_VERSION}
 Release:        1%{?dist}
 Summary:        Offline-first organization cash ledger and dues matrix
 License:        MIT
-URL:            https://github.com/Musa-project-1/FinTrack
+URL:            https://github.com/Musa-project-1/Arca
 Source0:        finkas
 Source1:        finkas.desktop
 Source2:        finkas.png
 
 %description
-Finkas Native v2 is a pure Rust + Slint desktop application for managing
+Arca Native is a pure Rust + Slint desktop application for managing
 organization cash flow, member dues, receipts, and offline-first sync.
 
 %install
@@ -114,12 +114,12 @@ if [[ -z "$RPM_BUILT" ]]; then
   echo "Error: rpmbuild did not produce an RPM file" >&2
   exit 1
 fi
-RPM_OUT="${OUT_DIR}/Finkas_${VERSION}_x86_64.rpm"
+RPM_OUT="${OUT_DIR}/Arca_${VERSION}_x86_64.rpm"
 cp "$RPM_BUILT" "$RPM_OUT"
 echo "Created: $RPM_OUT"
 
 # ── 3. Portable tarball (.tar.gz) ─────────────────────────────────────────────
-TAR_STAGE="${WORK_DIR}/Finkas_${VERSION}_linux-x86_64"
+TAR_STAGE="${WORK_DIR}/Arca_${VERSION}_linux-x86_64"
 mkdir -p "$TAR_STAGE"
 install -m 0755 "$BINARY_PATH" "${TAR_STAGE}/finkas"
 install -m 0644 "$DESKTOP_FILE" "${TAR_STAGE}/finkas.desktop"
@@ -146,7 +146,7 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "${PREFIX}/share/applications" >/dev/null 2>&1 || true
 fi
 
-echo "Installed Finkas to ${PREFIX}/bin/finkas"
+echo "Installed Arca to ${PREFIX}/bin/finkas"
 EOF
 chmod 0755 "${TAR_STAGE}/install.sh"
 
@@ -164,11 +164,11 @@ if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "${PREFIX}/share/applications" >/dev/null 2>&1 || true
 fi
 
-echo "Removed Finkas from ${PREFIX}"
+echo "Removed Arca from ${PREFIX}"
 echo "Local data (if any) remains in ${XDG_DATA_HOME:-$HOME/.local/share}/id.finkas.app"
 EOF
 chmod 0755 "${TAR_STAGE}/uninstall.sh"
 
-TAR_OUT="${OUT_DIR}/Finkas_${VERSION}_linux-x86_64.tar.gz"
-tar -C "$WORK_DIR" -czf "$TAR_OUT" "Finkas_${VERSION}_linux-x86_64"
+TAR_OUT="${OUT_DIR}/Arca_${VERSION}_linux-x86_64.tar.gz"
+tar -C "$WORK_DIR" -czf "$TAR_OUT" "Arca_${VERSION}_linux-x86_64"
 echo "Created: $TAR_OUT"

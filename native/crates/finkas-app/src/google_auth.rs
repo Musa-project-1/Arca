@@ -230,7 +230,7 @@ async fn handle_connection(
         let _ = write_html_response(
             &mut stream,
             "400 Bad Request",
-            "Token keamanan (state) tidak cocok. Tutup tab ini dan ulangi dari Finkas Native.",
+            "Token keamanan (state) tidak cocok. Tutup tab ini dan ulangi dari Arca Native.",
             false,
         )
         .await;
@@ -241,7 +241,7 @@ async fn handle_connection(
         let _ = write_html_response(
             &mut stream,
             "400 Bad Request",
-            "Token Google tidak valid. Silakan ulangi login dari Finkas Native.",
+            "Token Google tidak valid. Silakan ulangi login dari Arca Native.",
             false,
         )
         .await;
@@ -251,7 +251,7 @@ async fn handle_connection(
     let _ = write_html_response(
         &mut stream,
         "200 OK",
-        "Autentikasi Google diterima. Anda dapat menutup tab ini dan kembali ke aplikasi Finkas Native.",
+        "Autentikasi Google diterima. Silakan kembali ke aplikasi Arca untuk menyelesaikan login.",
         true,
     )
     .await;
@@ -350,22 +350,28 @@ async fn write_html_response(
     message: &str,
     success: bool,
 ) -> std::io::Result<()> {
-    let badge_bg = if success { "#059669" } else { "#dc2626" };
+    let tone_class = if success { "is-ok" } else { "is-err" };
     let title = if success {
-        "Login Super Admin Berhasil"
+        "Otorisasi diterima"
     } else {
-        "Autentikasi Tidak Valid"
+        "Autentikasi tidak valid"
     };
-    let icon = if success { "&#10003;" } else { "&#10005;" };
+    let icon = if success {
+        "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"/></svg>"
+    } else {
+        "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg>"
+    };
     let body = format!(
-        "<!DOCTYPE html><html lang=\"id\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title} — Finkas</title><style>body{{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#070d19;color:#f0f6fc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px}}main{{max-width:400px;width:100%;background:#0e172a;border:1px solid #1e2f50;border-radius:20px;padding:28px 24px;text-align:center;box-shadow:0 20px 44px rgba(0,0,0,.35)}}.badge{{width:56px;height:56px;border-radius:50%;background:{badge_bg};color:#fff;font-size:26px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;margin-bottom:14px}}h1{{font-size:19px;margin:0 0 10px}}p{{font-size:13.5px;line-height:1.55;color:#94a3b8;margin:0}}</style></head><body><main><div class=\"badge\">{icon}</div><h1>{title}</h1><p>{message}</p></main></body></html>"
+        "<!DOCTYPE html><html lang=\"id\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"><meta name=\"color-scheme\" content=\"light dark\"><title>{title} — Arca</title><style>:root{{color-scheme:light dark;--bg:#eaeff5;--sf:#ffffff;--bd:#d5dfec;--tx:#0f172a;--mu:#475569;--ok-bg:#ecfdf5;--ok-fg:#065f46;--ok-bd:#a7f3d0;--er-bg:#fff1f2;--er-fg:#9f1239;--er-bd:#fecdd3}}@media(prefers-color-scheme:dark){{:root{{--bg:#0b111e;--sf:#111827;--bd:#1f2b3e;--tx:#f1f5f9;--mu:#94a3b8;--ok-bg:#0e261f;--ok-fg:#6ee7b7;--ok-bd:#1b4d3e;--er-bg:#2a1219;--er-fg:#fda4af;--er-bd:#5c1f2e}}}}*{{box-sizing:border-box}}body{{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--bg);color:var(--tx);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:max(24px,env(safe-area-inset-top,0px)) 16px max(24px,env(safe-area-inset-bottom,0px))}}main{{max-width:380px;width:100%;background:var(--sf);border:1px solid var(--bd);border-radius:14px;padding:24px}}div.row{{display:flex;align-items:center;gap:12px;margin-bottom:12px}}span.mark{{width:34px;height:34px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border:1px solid transparent}}.is-ok span.mark{{background:var(--ok-bg);color:var(--ok-fg);border-color:var(--ok-bd)}}.is-err span.mark{{background:var(--er-bg);color:var(--er-fg);border-color:var(--er-bd)}}h1{{font-size:18px;font-weight:700;letter-spacing:-.02em;margin:0;text-wrap:balance}}p{{font-size:13.5px;line-height:1.55;color:var(--mu);margin:0;text-wrap:pretty}}@media(forced-colors:active){{main,span.mark{{border:1px solid CanvasText}}}}</style></head><body><main class=\"{tone_class}\"><div class=\"row\"><span class=\"mark\">{icon}</span><h1>{title}</h1></div><p>{message}</p></main></body></html>"
     );
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(response.as_bytes()).await?;
-    stream.flush().await
+    stream.flush().await?;
+    let _ = stream.shutdown().await;
+    Ok(())
 }
 
 #[cfg(test)]

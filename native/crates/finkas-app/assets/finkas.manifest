@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity
-    version="2.1.7.0"
+    version="2.2.0.0"
     processorArchitecture="*"
     name="id.finkas.app"
     type="win32"
   />
-  <description>Finkas Native v2</description>
+  <description>Arca Native v2</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

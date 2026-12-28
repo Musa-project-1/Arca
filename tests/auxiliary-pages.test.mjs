@@ -213,7 +213,7 @@ test('src/pages/404.html uses display=optional on Google Fonts and preserves lan
   assert.equal(doc.querySelector('.arrow')?.getAttribute('aria-hidden'), 'true');
   assert.equal(doc.querySelector('.arrow')?.getAttribute('focusable'), 'false');
   assert.equal(doc.querySelector('.monogram')?.getAttribute('role'), 'img');
-  assert.equal(doc.querySelector('.monogram')?.getAttribute('aria-label'), 'Logo Finkas');
+  assert.equal(doc.querySelector('.monogram')?.getAttribute('aria-label'), 'Logo Arca');
 
   dom.window.close();
 });

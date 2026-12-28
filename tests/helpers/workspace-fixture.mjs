@@ -40,7 +40,7 @@ export function readWorkspaceFixtureHtml() {
     )
     .join('\n\n');
   const body = shell.replace('{@render modals?.()}', () => modals);
-  cachedHtml = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Finkas</title></head><body data-palette="cobalt" data-canvas="aurora" data-workspace-state="loading">${body}</body></html>`;
+  cachedHtml = `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Arca</title></head><body data-palette="cobalt" data-canvas="aurora" data-workspace-state="loading">${body}</body></html>`;
   return cachedHtml;
 }
 
@@ -52,6 +52,6 @@ export function readOnboardingFixtureHtml() {
   const body = stripBlocks(
     fs.readFileSync(path.join(ROOT, 'src/svelte/pages/OnboardingShell.svelte'), 'utf8')
   );
-  cachedOnboardingHtml = `<!DOCTYPE html><html lang="id" data-theme="light"><head><meta charset="UTF-8"><title>Finkas</title></head><body>${body}</body></html>`;
+  cachedOnboardingHtml = `<!DOCTYPE html><html lang="id" data-theme="light"><head><meta charset="UTF-8"><title>Arca</title></head><body>${body}</body></html>`;
   return cachedOnboardingHtml;
 }

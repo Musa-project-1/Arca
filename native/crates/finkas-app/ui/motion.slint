@@ -2765,18 +2765,21 @@ export component SplashLaunchOverlay inherits Rectangle {
                 width: 72px;
                 height: 72px;
                 border-radius: 20px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.border.with-alpha(0.55);
+                background: Theme.dark-mode ? Theme.sidebar-bg : Theme.accent;
+                border-width: Theme.dark-mode ? 1px : 0px;
+                border-color: Theme.accent.with-alpha(0.38);
                 drop-shadow-blur: 24px;
                 drop-shadow-offset-y: 10px;
-                drop-shadow-color: Theme.accent.with-alpha(Theme.dark-mode ? 0.30 : 0.18);
+                drop-shadow-color: Theme.accent.with-alpha(Theme.dark-mode ? 0.30 : 0.24);
                 clip: true;
 
                 BrandLogo {
-                    width: 100%;
-                    height: 100%;
-                    dark: Theme.dark-mode;
+                    x: 12px;
+                    y: 12px;
+                    width: 48px;
+                    height: 48px;
+                    dark: true;
+                    tint: Theme.dark-mode ? Theme.accent : #FFFFFF;
                 }
             }
         }
@@ -2784,7 +2787,7 @@ export component SplashLaunchOverlay inherits Rectangle {
         Rectangle { height: 18px; }
 
         Text {
-            text: "Finkas";
+            text: "Arca";
             font-family: Theme.font-display;
             font-size: 28px;
             font-weight: 700;

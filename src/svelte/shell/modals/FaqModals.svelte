@@ -220,7 +220,7 @@
             <i class="ph-bold ph-caret-down faq-chevron" aria-hidden="true"></i>
           </summary>
           <p class="faq-item-desc">
-            Cukup buka tautan Finkas, pilih nama kelompok Anda di daftar kelompok, lalu masukkan 4-digit PIN kelompok.
+            Cukup buka tautan Arca, pilih nama kelompok Anda di daftar kelompok, lalu masukkan 4-digit PIN kelompok.
           </p>
         </details>
       </div>

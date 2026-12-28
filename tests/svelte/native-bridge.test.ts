@@ -162,7 +162,7 @@ it('copies the public origin, omits declined passwords and caches the runtime or
   expect(getPublicOrigin()).toBe('https://finkas.vercel.app');
   showCredentialsModal({ nama: 'Kas', pin: '', email: '', pwd: 'excluded' });
   await copyGroupWhatsAppAction();
-  expect(invoke).toHaveBeenCalledWith('finkas_confirm', { title: 'Finkas', message: expect.stringContaining('kata sandi') });
+  expect(invoke).toHaveBeenCalledWith('finkas_confirm', { title: 'Arca', message: expect.stringContaining('kata sandi') });
   const text = invoke.mock.calls[1][1].text;
   expect(invoke.mock.calls[1][0]).toBe('finkas_clipboard_write');
   expect(text).toContain('https://finkas.vercel.app');
@@ -225,7 +225,7 @@ it('does not log a successful backup when the save dialog is cancelled', async (
   }).mockResolvedValueOnce({ saved: false, path: null });
   await exportJSONBackup();
   expect(invoke).toHaveBeenCalledWith('finkas_save_file', {
-    filename: expect.stringMatching(/^Finkas_Backup_GRP_.*\.json$/),
+    filename: expect.stringMatching(/^Arca_Backup_GRP_.*\.json$/),
     contentBase64: Buffer.from(JSON.stringify(snapshot, null, 2)).toString('base64'),
     mimeType: 'application/json;charset=utf-8'
   });
@@ -281,7 +281,7 @@ it('keeps first-run web onboarding and web settings unchanged', async () => {
 it('sets the native title and reveals only the saved file from its toast', async () => {
   const invoke = native();
   syncNativeWindowTitle('Kas ☕');
-  expect(invoke).toHaveBeenCalledWith('finkas_set_window_title', { title: 'Finkas — Kas ☕' });
+  expect(invoke).toHaveBeenCalledWith('finkas_set_window_title', { title: 'Arca — Kas ☕' });
   const container = toastContainer();
   const path = '/kas/bukti.jpg';
   invoke.mockResolvedValueOnce({ saved: true, path });
@@ -320,7 +320,7 @@ it('notifies once for the same remote update even after a stale refresh', async 
   notifySynced('2026-12-01');
   await checkForUpdate();
   expect(invoke.mock.calls.filter(([cmd]) => cmd === 'finkas_notify')).toEqual([['finkas_notify', {
-    title: 'Finkas — Data Kas Diperbarui', body: 'Ada catatan kas baru dari pengurus lain. Buka Finkas untuk memuat ulang.'
+    title: 'Arca — Data Kas Diperbarui', body: 'Ada catatan kas baru dari pengurus lain. Buka Arca untuk memuat ulang.'
   }]]);
 });
 
@@ -378,13 +378,13 @@ it('renders desktop metadata and settings, and handles current, downloadable and
     });
     const about = document.querySelector('#modal-about')!;
     openModal('modal-about');
-    expect(about.textContent).toContain('Finkas Desktop (Windows)');
+    expect(about.textContent).toContain('Arca Desktop (Windows)');
     expect(about.textContent).toContain('OS Keyring · SQLite WAL');
     expect(about.textContent).toContain('v1.1.0');
     const check = about.querySelector<HTMLButtonElement>('button.btn-secondary')!;
     invoke.mockResolvedValueOnce({ available: false, currentVersion: '1.1.0' });
     check.click();
-    await vi.waitFor(() => expect(container.textContent).toContain('Finkas sudah menggunakan versi terbaru (v1.1.0).'));
+    await vi.waitFor(() => expect(container.textContent).toContain('Arca sudah menggunakan versi terbaru (v1.1.0).'));
     expect(invoke).toHaveBeenCalledWith('finkas_check_update', undefined);
     const releaseUrl = 'https://github.com/Musa-project-1/FinTrack/releases/latest';
     invoke.mockResolvedValueOnce({ available: true, canInstallInApp: false, latestVersion: 'v1.2.0-native', releaseUrl });
@@ -414,7 +414,7 @@ it('opens the native group picker on first launch', async () => {
   initGroupsUI();
   expect(localStorage.getItem(ONBOARDING_SEEN_KEY)).toBe('1');
   expect(picker.open).toBe(true);
-  expect(invoke).toHaveBeenCalledWith('finkas_set_window_title', { title: 'Finkas' });
+  expect(invoke).toHaveBeenCalledWith('finkas_set_window_title', { title: 'Arca' });
   picker.close();
   await new Promise(resolve => setTimeout(resolve, 0));
 });

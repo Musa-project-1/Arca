@@ -1,7 +1,7 @@
 Unicode true
 
 !ifndef VERSION
-  !define VERSION "2.1.7"
+  !define VERSION "2.2.0"
 !endif
 !ifndef BINARY
   !define BINARY "..\..\target\release\finkas.exe"
@@ -10,12 +10,12 @@ Unicode true
   !define ICON "..\..\crates\finkas-app\assets\finkas.ico"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "..\..\target\release\Finkas_${VERSION}_x64-setup.exe"
+  !define OUTFILE "..\..\target\release\Arca_${VERSION}_x64-setup.exe"
 !endif
 
-!define APP_NAME "Finkas"
+!define APP_NAME "Arca"
 !define APP_ID "id.finkas.app"
-!define PUBLISHER "Finkas"
+!define PUBLISHER "Arca"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_ID}"
 !define START_MENU_DIR "$SMPROGRAMS\${APP_NAME}"
 
@@ -58,7 +58,12 @@ Section "${APP_NAME} (Required)" SecMain
   ; Write uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; Remove legacy flat Start Menu shortcut from older installs
+  ; Remove legacy Start Menu / Desktop shortcuts from older Finkas installs
+  Delete "$SMPROGRAMS\Finkas.lnk"
+  Delete "$SMPROGRAMS\Finkas\Finkas.lnk"
+  Delete "$SMPROGRAMS\Finkas\Uninstall Finkas.lnk"
+  RMDir "$SMPROGRAMS\Finkas"
+  Delete "$DESKTOP\Finkas.lnk"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
 
   ; Create Start Menu folder and shortcuts
@@ -112,7 +117,7 @@ Section "Uninstall"
   IfSilent skip_data_removal
   IfFileExists "$LOCALAPPDATA\${APP_ID}\*.*" 0 skip_data_removal
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 \
-      "Remove local Finkas data (%LOCALAPPDATA%\id.finkas.app)?$\r$\n$\r$\nThis includes preferences, offline queue, and backup configuration. Choose No to keep your data." \
+      "Remove local Arca data (%LOCALAPPDATA%\id.finkas.app)?$\r$\n$\r$\nThis includes preferences, offline queue, and backup configuration. Choose No to keep your data." \
       IDNO skip_data_removal
     RMDir /r "$LOCALAPPDATA\${APP_ID}"
   skip_data_removal:

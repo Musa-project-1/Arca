@@ -41,7 +41,7 @@
             <span class="auth-context-dot" aria-hidden="true"></span>
             <div class="auth-group-context-meta">
               <span class="auth-context-label">Grup Aktif</span>
-              <strong class="auth-context-name" id="auth-login-group-name">{appStore.activeGroupName || 'Finkas'}</strong>
+              <strong class="auth-context-name" id="auth-login-group-name">{appStore.activeGroupName || 'Arca'}</strong>
             </div>
           </div>
           <span class="auth-role-pill">Akses Pengurus</span>
@@ -138,12 +138,12 @@
         </button>
 
         <div class="about-logo-frame">
-          <img src="icons/icon-192.svg" alt="Logo Finkas" class="about-logo brand-logo-dark">
-          <img src="icons/icon-light-192.svg" alt="Logo Finkas" class="about-logo brand-logo-light">
+          <img src="icons/icon-192.svg" alt="Logo Arca" class="about-logo brand-logo-dark">
+          <img src="icons/icon-light-192.svg" alt="Logo Arca" class="about-logo brand-logo-light">
         </div>
 
         <div class="about-title-row">
-          <h2 class="about-name" id="modal-about-title">Finkas</h2>
+          <h2 class="about-name" id="modal-about-title">Arca</h2>
           <span class="about-ver-pill">v{version}</span>
         </div>
         <p class="about-tagline">Pembukuan kas kelompok yang sederhana dan jujur.</p>
@@ -163,7 +163,7 @@
           </div>
           <div class="about-meta-row">
             <dt class="about-meta-label"><i class="ph ph-devices" aria-hidden="true"></i><span>Platform</span></dt>
-            <dd class="about-meta-val">{#if !nativeApp}Progressive Web App{:else if !runtime}Finkas Native{:else if platform === 'android'}Finkas Android{:else}Finkas Desktop ({platform.charAt(0).toUpperCase() + platform.slice(1)}){/if}</dd>
+            <dd class="about-meta-val">{#if !nativeApp}Progressive Web App{:else if !runtime}Arca Native{:else if platform === 'android'}Arca Android{:else}Arca Desktop ({platform.charAt(0).toUpperCase() + platform.slice(1)}){/if}</dd>
           </div>
           {#if nativeApp && runtime}
             <div class="about-meta-row">
@@ -178,7 +178,7 @@
         </dl>
 
         {#if nativeApp}<NativeUpdateButton />{/if}
-        <p class="about-copy">&copy; 2025 Finkas. Dibuat dengan <i class="ph-fill ph-heart about-heart" aria-hidden="true"></i> untuk pengelolaan kas yang lebih baik.</p>
+        <p class="about-copy">&copy; 2025–2026 Arca. Dibuat dengan <i class="ph-fill ph-heart about-heart" aria-hidden="true"></i> untuk pengelolaan kas yang lebih baik.</p>
       </div>
 
       <div class="hybrid-settings-footer about-sheet-footer">

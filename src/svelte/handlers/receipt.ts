@@ -28,7 +28,7 @@ export const getReceiptData = (id?: string): ReceiptData | null => {
     : '—';
   return {
     transaction, groupId, incoming, pending, dateLabel,
-    group: document.getElementById('app-group-name')?.textContent || getGroupName(groupId) || 'Finkas',
+    group: document.getElementById('app-group-name')?.textContent || getGroupName(groupId) || 'Arca',
     amount: formatRp(transaction.Nominal),
     year: Number.isFinite(date.valueOf()) ? date.toLocaleDateString('id-ID', { year: 'numeric', timeZone: 'Asia/Jakarta' }) : '',
     footer: pending ? 'MENUNGGU SINKRON' : incoming ? 'TERVERIFIKASI · KAS SAH' : 'TERCATAT · ARSIP KAS',

@@ -293,7 +293,7 @@ export const exitGroup = () => {
   }
   clearLatestCreds();
   const nameEl = document.getElementById("app-group-name");
-  if (nameEl) nameEl.textContent = "Finkas";
+  if (nameEl) nameEl.textContent = "Arca";
   document.body.dataset.workspaceState = "idle";
   delete document.body.dataset.workspaceGroup;
   resetLedgerState();
@@ -685,7 +685,7 @@ export const submitRemoveGroup = async (id: string, typedName: string) => {
 };
 
 export function syncNativeWindowTitle(groupName?: string) {
-  if (isNativeApp()) void nativeSetWindowTitle(groupName ? `Finkas — ${groupName}` : 'Finkas').catch(() => {});
+  if (isNativeApp()) void nativeSetWindowTitle(groupName ? `Arca — ${groupName}` : 'Arca').catch(() => {});
 }
 
 /** Init UI multi-grup saat boot. */

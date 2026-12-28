@@ -766,8 +766,13 @@ impl FinkasClient {
         if clean.len() != 4 || !is_valid_group_id(gid) {
             return ApiResult::invalid("Ketik 4 angka PIN grup.");
         }
-        self.prepare_login(API_VERIFY_PIN, gid, json!({"groupId":gid,"pin":clean}))
-            .await
+        self.prepare_login(
+            API_VERIFY_PIN,
+            gid,
+            json!({"groupId":gid,"pin":clean}),
+            false,
+        )
+        .await
     }
 
     pub async fn prepare_admin_login(
@@ -786,11 +791,27 @@ impl FinkasClient {
             json!({
                 "email": email.trim().to_lowercase(), "password": password, "groupId": gid,
             }),
+            false,
         )
         .await
     }
 
     pub async fn prepare_google_login(&self, token: &str) -> ApiResult<PreparedLogin> {
+        self.prepare_google_login_inner(token, false).await
+    }
+
+    /// Retries Google token verification over a brand-new HTTP client so stale
+    /// connections from before Android backgrounding cannot cause false
+    /// transport errors once the user returns from the browser.
+    pub async fn prepare_google_login_fresh(&self, token: &str) -> ApiResult<PreparedLogin> {
+        self.prepare_google_login_inner(token, true).await
+    }
+
+    async fn prepare_google_login_inner(
+        &self,
+        token: &str,
+        fresh_socket: bool,
+    ) -> ApiResult<PreparedLogin> {
         let token = token.trim();
         if token.is_empty() {
             return ApiResult::invalid("Token otentikasi Google diperlukan.");
@@ -801,6 +822,7 @@ impl FinkasClient {
             json!({
                 "action": "login", "idToken": token, "accessToken": token,
             }),
+            fresh_socket,
         )
         .await
     }
@@ -810,8 +832,14 @@ impl FinkasClient {
         endpoint: &str,
         gid: &str,
         payload: Value,
+        fresh_socket: bool,
     ) -> ApiResult<PreparedLogin> {
-        let body = match self.api.post(endpoint, &payload).await {
+        let response = if fresh_socket {
+            self.api.post_fresh(endpoint, &payload).await
+        } else {
+            self.api.post(endpoint, &payload).await
+        };
+        let body = match response {
             Ok(ApiResponse::Http(body)) => body,
             Ok(ApiResponse::TransportError) => return ApiResult::transport_error(),
             Err(msg) => return ApiResult::invalid(msg),

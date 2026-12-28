@@ -25,8 +25,9 @@ node_modules/
 /style.css
 /css/
 
-# Local documentation (not for public repo)
+# Local documentation & design explorations (not for public repo)
 docs/
+/design/
 CHANGELOG.md
 CODE-REVIEW.md
 HARDENING-CHECKLIST.md

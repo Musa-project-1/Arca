@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use finkas_core::accounting::build_monthly_cash_report;
@@ -889,7 +889,7 @@ impl AppController {
             attachment_preview_req_id: 0,
             groups: Vec::new(),
             active_group_id: String::new(),
-            active_group_name: "Finkas".to_owned(),
+            active_group_name: "Arca".to_owned(),
             pending_pin_group_id: String::new(),
             last_read_marker: String::new(),
             ledger: LedgerState::default(),
@@ -3098,7 +3098,7 @@ fn commit_prepared(
 
 fn reload_identity(ctrl: &SharedController, ui: &AppWindow, gid: &str) {
     if gid.is_empty() {
-        ctrl.borrow_mut().transition(ui, "", "Finkas".into());
+        ctrl.borrow_mut().transition(ui, "", "Arca".into());
     } else {
         request_switch_group(ctrl, ui, gid, true);
     }
@@ -3130,7 +3130,7 @@ pub(crate) fn check_authorization(ctrl: &SharedController, ui: &AppWindow) {
     }
     c.auth_changed();
     let gid = c.active_group_id.clone();
-    c.transition(ui, "", "Finkas".into());
+    c.transition(ui, "", "Arca".into());
     c.splash_data_ready = true;
     drop(c);
     if !gid.is_empty() {
@@ -3336,16 +3336,16 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     ui.set_update_notes(notes.into());
                     if upd.available {
                         ui.set_update_banner(
-                            format!("Pembaruan tersedia: Finkas {latest} (saat ini v{APP_VERSION})")
+                            format!("Pembaruan tersedia: Arca {latest} (saat ini v{APP_VERSION})")
                                 .into(),
                         );
                         ui.set_update_status_text(
-                            format!("Tersedia versi baru: Finkas {latest} (terpasang v{APP_VERSION})")
+                            format!("Tersedia versi baru: Arca {latest} (terpasang v{APP_VERSION})")
                                 .into(),
                         );
                     } else {
                         ui.set_update_status_text(
-                            format!("Sudah versi terbaru · Finkas v{APP_VERSION}").into(),
+                            format!("Sudah versi terbaru · Arca v{APP_VERSION}").into(),
                         );
                     }
                 }
@@ -4041,7 +4041,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                             report.rejected.len()
                         );
                         c.push_toast(ui, 2, "Sinkronisasi selesai sebagian", &msg, "");
-                        send_os_notification("Sinkronisasi Antrean Finkas", &msg);
+                        send_os_notification("Sinkronisasi Antrean Arca", &msg);
                     } else if manual && report.stopped_unreachable {
                         c.push_toast(
                             ui,
@@ -4053,7 +4053,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     } else if applied > 0 {
                         let msg = format!("{applied} mutasi offline berhasil disinkronkan.");
                         c.push_toast(ui, 1, "Sinkronisasi selesai", &msg, "");
-                        send_os_notification("Sinkronisasi Antrean Finkas", &msg);
+                        send_os_notification("Sinkronisasi Antrean Arca", &msg);
                     }
                 }
                 Err(e) => {
@@ -4245,7 +4245,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                         if c.active_group_id == del_gid {
                             c.prefs.last_group_id.clear();
                             c.save_prefs();
-                            c.transition(ui, "", "Finkas".to_owned());
+                            c.transition(ui, "", "Arca".to_owned());
                             true
                         } else {
                             c.sync_groups_to_ui(ui);
@@ -4283,7 +4283,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                         Ok(json_text) => {
                             let tag = sanitize_file_tag(&group_id);
                             let name = format!(
-                                "Finkas_Snapshot_{tag}_{}.json",
+                                "Arca_Snapshot_{tag}_{}.json",
                                 Utc::now().format("%Y%m%d_%H%M")
                             );
                             match save_text_dialog(&name, "JSON Snapshot", "json", &json_text) {
@@ -4337,7 +4337,7 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     c.push_toast(ui, 1, "Snapshot dipulihkan", &res.message, "");
                     is_same
                 };
-                send_os_notification("Pemulihan Snapshot Finkas", &res.message);
+                send_os_notification("Pemulihan Snapshot Arca", &res.message);
                 if same_group {
                     spawn_fetch_group_data(ctrl, ui, group_id, true);
                 }
@@ -4358,15 +4358,15 @@ pub fn dispatch_ui_event(ctrl: &SharedController, ui: &AppWindow, msg: UiMessage
                     ui.set_update_notes(notes.into());
                     if upd.available {
                         let msg =
-                            format!("Tersedia versi baru: Finkas {latest} (terpasang v{APP_VERSION})");
+                            format!("Tersedia versi baru: Arca {latest} (terpasang v{APP_VERSION})");
                         ui.set_update_banner(
-                            format!("Pembaruan tersedia: Finkas {latest} (saat ini v{APP_VERSION})")
+                            format!("Pembaruan tersedia: Arca {latest} (saat ini v{APP_VERSION})")
                                 .into(),
                         );
                         ui.set_update_status_text(msg.clone().into());
                         c.push_toast(ui, 1, "Pembaruan tersedia", &msg, "");
                     } else {
-                        let msg = format!("Sudah versi terbaru · Finkas v{APP_VERSION}");
+                        let msg = format!("Sudah versi terbaru · Arca v{APP_VERSION}");
                         ui.set_update_status_text(msg.clone().into());
                         c.push_toast(ui, 1, "Tidak ada pembaruan", &msg, "");
                     }
@@ -4785,7 +4785,32 @@ pub fn handle_request_google_login(ctrl: &SharedController, ui: &AppWindow) {
             return;
         }
         tx.send(UiEvent::GoogleLoginExchanging { seq });
-        let res = client.prepare_google_login(&token).await;
+        let Some(res) = exchange_google_token_resilient(
+            &cancel,
+            crate::is_app_foreground,
+            &[
+                Duration::from_millis(400),
+                Duration::from_millis(1000),
+                Duration::from_millis(2000),
+            ],
+            Duration::from_millis(150),
+            Duration::from_secs(60),
+            |use_fresh| {
+                let client = client.clone();
+                let token = token.clone();
+                async move {
+                    if use_fresh {
+                        client.prepare_google_login_fresh(&token).await
+                    } else {
+                        client.prepare_google_login(&token).await
+                    }
+                }
+            },
+        )
+        .await
+        else {
+            return;
+        };
         if cancel.load(Ordering::SeqCst) {
             return;
         }
@@ -4799,11 +4824,74 @@ pub fn handle_request_google_login(ctrl: &SharedController, ui: &AppWindow) {
     });
 }
 
+/// Exchanges a received Google OAuth token with `/api/login-google` in a way
+/// that survives Android/OEM background network restrictions.
+///
+/// When the browser finishes POSTing to `127.0.0.1:<port>/callback`, the app
+/// is often still in the background behind Chrome. On Android 12+ / HyperOS /
+/// MIUI, outbound sockets from backgrounded apps fail immediately with
+/// `TransportError` (`http_status == 0`). When that happens, this helper waits
+/// until the user returns to the foreground (still honoring `cancel`) and
+/// retries over a fresh non-pooled HTTP client. Real HTTP responses (including
+/// 401/403/429 rejections) are never retried.
+async fn exchange_google_token_resilient<T, F, FG, Fut>(
+    cancel: &AtomicBool,
+    is_foreground: FG,
+    retry_delays: &[Duration],
+    wait_poll: Duration,
+    max_bg_wait: Duration,
+    mut attempt_fn: F,
+) -> Option<ApiResult<T>>
+where
+    FG: Fn() -> bool,
+    F: FnMut(bool) -> Fut,
+    Fut: std::future::Future<Output = ApiResult<T>>,
+{
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let mut res = attempt_fn(false).await;
+    if res.status || res.http_status != 0 {
+        return Some(res);
+    }
+
+    let bg_deadline = Instant::now() + max_bg_wait;
+    for delay in retry_delays {
+        while !is_foreground() {
+            if cancel.load(Ordering::SeqCst) {
+                return None;
+            }
+            if Instant::now() >= bg_deadline {
+                return Some(res);
+            }
+            tokio::time::sleep(wait_poll).await;
+        }
+        let mut remaining = *delay;
+        let slice = Duration::from_millis(100);
+        while !remaining.is_zero() {
+            if cancel.load(Ordering::SeqCst) {
+                return None;
+            }
+            let step = remaining.min(slice);
+            tokio::time::sleep(step).await;
+            remaining = remaining.saturating_sub(step);
+        }
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
+        res = attempt_fn(true).await;
+        if res.status || res.http_status != 0 {
+            return Some(res);
+        }
+    }
+    Some(res)
+}
+
 pub fn spawn_logout(ctrl: &SharedController, ui: &AppWindow) {
     let mut c = ctrl.borrow_mut();
     let token = c.client.logout_local();
     c.auth_changed();
-    c.transition(ui, "", "Finkas".into());
+    c.transition(ui, "", "Arca".into());
     c.push_toast(ui, 0, "Berhasil keluar", "Sesi pengurus dihapus.", "");
     let client = c.client.clone();
     c.rt.spawn(async move {
@@ -7832,7 +7920,7 @@ fn sanitize_file_tag(s: &str) -> String {
         .take(32)
         .collect();
     if out.is_empty() {
-        "Finkas".to_owned()
+        "Arca".to_owned()
     } else {
         out
     }
@@ -9482,7 +9570,7 @@ pub fn handle_run_backup_now(ctrl: &SharedController, ui: &AppWindow) {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("backup.json");
-            send_os_notification("Backup Lokal Finkas", &format!("Tersimpan: {name}"));
+            send_os_notification("Backup Lokal Arca", &format!("Tersimpan: {name}"));
         }
         Err(e) => {
             c.push_toast(ui, 2, "Backup belum dijalankan", &e, "");
@@ -11064,6 +11152,114 @@ mod tests {
         c.apply_nav_with_wipe(&ui, 4);
         assert_eq!(ui.get_active_nav(), 4);
         assert!(!ui.get_page_wipe_active());
+    }
+
+    #[tokio::test]
+    async fn google_exchange_waits_for_foreground_and_retries_fresh_on_transport_error() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let fg = Arc::new(AtomicBool::new(false));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let fresh_flags = Arc::new(std::sync::Mutex::new(Vec::<bool>::new()));
+
+        let fg_flip = fg.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            fg_flip.store(true, Ordering::SeqCst);
+        });
+
+        let fg_check = fg.clone();
+        let calls_ref = calls.clone();
+        let fresh_ref = fresh_flags.clone();
+        let res = exchange_google_token_resilient(
+            &cancel,
+            move || fg_check.load(Ordering::SeqCst),
+            &[Duration::from_millis(10), Duration::from_millis(10)],
+            Duration::from_millis(10),
+            Duration::from_secs(2),
+            move |use_fresh| {
+                let n = calls_ref.fetch_add(1, Ordering::SeqCst);
+                fresh_ref.lock().unwrap().push(use_fresh);
+                let in_fg = fg.load(Ordering::SeqCst);
+                async move {
+                    if n == 0 || !in_fg {
+                        ApiResult::transport_error()
+                    } else {
+                        ApiResult {
+                            status: true,
+                            http_status: 200,
+                            message: "Login Super Admin Sukses!".to_owned(),
+                            unauthorized: false,
+                            updated_at: None,
+                            data: Some("sa.tok".to_owned()),
+                        }
+                    }
+                }
+            },
+        )
+        .await
+        .expect("should complete after returning to foreground");
+
+        assert!(res.status);
+        assert_eq!(res.http_status, 200);
+        assert_eq!(res.data.as_deref(), Some("sa.tok"));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert_eq!(*fresh_flags.lock().unwrap(), vec![false, true]);
+    }
+
+    #[tokio::test]
+    async fn google_exchange_does_not_retry_http_auth_rejection() {
+        let cancel = AtomicBool::new(false);
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let calls_ref = calls.clone();
+
+        let res = exchange_google_token_resilient::<(), _, _, _>(
+            &cancel,
+            || true,
+            &[Duration::from_millis(10), Duration::from_millis(10)],
+            Duration::from_millis(10),
+            Duration::from_secs(1),
+            move |_| {
+                calls_ref.fetch_add(1, Ordering::SeqCst);
+                async {
+                    ApiResult {
+                        status: false,
+                        http_status: 403,
+                        message: "Bukan Super Admin.".to_owned(),
+                        unauthorized: false,
+                        updated_at: None,
+                        data: None,
+                    }
+                }
+            },
+        )
+        .await
+        .expect("should return rejection immediately");
+
+        assert!(!res.status);
+        assert_eq!(res.http_status, 403);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn google_exchange_aborts_immediately_when_cancelled_in_background() {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancel_flip = cancel.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            cancel_flip.store(true, Ordering::SeqCst);
+        });
+
+        let res = exchange_google_token_resilient::<(), _, _, _>(
+            &cancel,
+            || false,
+            &[Duration::from_millis(10)],
+            Duration::from_millis(10),
+            Duration::from_secs(5),
+            |_| async { ApiResult::transport_error() },
+        )
+        .await;
+
+        assert!(res.is_none());
     }
 }
 

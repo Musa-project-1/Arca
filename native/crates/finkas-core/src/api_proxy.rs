@@ -74,8 +74,12 @@ impl ApiProxy {
 
     fn with_base(base: Url) -> Result<Self, String> {
         // Never forward session-bearing POSTs to redirect targets.
+        // Expire idle keep-alive sockets after 30s so resumed mobile sessions
+        // are less likely to hit half-open OS-dropped TCP connections.
         let client = Client::builder()
             .redirect(Policy::none())
+            .pool_idle_timeout(Duration::from_secs(30))
+            .tcp_keepalive(Duration::from_secs(20))
             .timeout(Duration::from_secs(20))
             .build()
             .map_err(|e| e.to_string())?;
@@ -95,12 +99,43 @@ impl ApiProxy {
     }
 
     pub async fn post(&self, endpoint: &str, body: &Value) -> Result<ApiResponse, &'static str> {
+        Self::post_with_client(&self.client, &self.base, endpoint, body).await
+    }
+
+    /// Sends an idempotent request over a brand-new, non-pooled HTTP client so
+    /// stale sockets dropped while Android/mobile was backgrounded never poison
+    /// a foreground retry.
+    pub async fn post_fresh(
+        &self,
+        endpoint: &str,
+        body: &Value,
+    ) -> Result<ApiResponse, &'static str> {
         if !ENDPOINTS.contains(&endpoint) {
             return Err("Invalid API endpoint");
         }
-        let mut url = self.base.clone();
+        let Ok(client) = Client::builder()
+            .redirect(Policy::none())
+            .pool_max_idle_per_host(0)
+            .timeout(Duration::from_secs(20))
+            .build()
+        else {
+            return Ok(ApiResponse::TransportError);
+        };
+        Self::post_with_client(&client, &self.base, endpoint, body).await
+    }
+
+    async fn post_with_client(
+        client: &Client,
+        base: &Url,
+        endpoint: &str,
+        body: &Value,
+    ) -> Result<ApiResponse, &'static str> {
+        if !ENDPOINTS.contains(&endpoint) {
+            return Err("Invalid API endpoint");
+        }
+        let mut url = base.clone();
         url.set_path(endpoint);
-        let Ok(response) = self.client.post(url).json(body).send().await else {
+        let Ok(response) = client.post(url).json(body).send().await else {
             return Ok(ApiResponse::TransportError);
         };
         let status = response.status().as_u16();
@@ -238,6 +273,36 @@ mod tests {
                 ApiResponse::Http(expected)
             );
         }
+        worker.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn post_fresh_enforces_endpoints_and_no_redirects() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = ApiProxy::new(&format!("http://{}", server.local_addr().unwrap())).unwrap();
+        assert!(api.post_fresh("/api/evil", &json!({})).await.is_err());
+
+        let worker = thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(&socket);
+            let mut headers = String::new();
+            while !headers.ends_with("\r\n\r\n") {
+                assert!(reader.read_line(&mut headers).unwrap() > 0);
+            }
+            let body = r#"{"status":true,"data":{"ok":1}}"#;
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            api.post_fresh("/api/login-google", &json!({"action":"login"}))
+                .await
+                .unwrap(),
+            ApiResponse::Http(json!({"status":true,"httpStatus":200,"data":{"ok":1}}))
+        );
         worker.join().unwrap();
     }
 }

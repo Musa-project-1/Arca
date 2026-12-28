@@ -1,4 +1,4 @@
-const CACHE_NAME = 'finkas-v331';
+const CACHE_NAME = 'finkas-v332';
 
 // Local assets including ES modules, stylesheets, icons, and manifest
 const LOCAL_ASSETS = [

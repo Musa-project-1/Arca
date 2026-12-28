@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 const GITHUB_RELEASES_API: &str =
-    "https://api.github.com/repos/Musa-project-1/FinKas/releases/latest";
-pub const GITHUB_RELEASES_WEB: &str = "https://github.com/Musa-project-1/FinKas/releases/latest";
+    "https://api.github.com/repos/Musa-project-1/Arca/releases/latest";
+pub const GITHUB_RELEASES_WEB: &str = "https://github.com/Musa-project-1/Arca/releases/latest";
 
 pub fn parse_semver(raw: &str) -> Option<(u64, u64, u64)> {
     let raw = raw.strip_prefix(['v', 'V']).unwrap_or(raw);
@@ -41,7 +41,7 @@ struct Release {
 }
 
 #[cfg(not(test))]
-const GITHUB_RELEASES_API_PREFIX: &str = "https://api.github.com/repos/Musa-project-1/FinKas/";
+const GITHUB_RELEASES_API_PREFIX: &str = "https://api.github.com/repos/Musa-project-1/Arca/";
 
 pub async fn check_github_release(
     current_version: &str,
@@ -60,7 +60,7 @@ pub async fn check_github_release(
     let response = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(10))
-        .user_agent(format!("Finkas/{current_version}"))
+        .user_agent(format!("Arca/{current_version}"))
         .build()
         .map_err(|e| e.to_string())?
         .get(target_url)
@@ -76,7 +76,8 @@ pub async fn check_github_release(
         .await
         .map_err(|e| e.to_string())?;
     let release_url = release.html_url.filter(|raw| {
-        raw.starts_with("https://github.com/Musa-project-1/FinKas/releases/")
+        (raw.starts_with("https://github.com/Musa-project-1/Arca/releases/")
+            || raw.starts_with("https://github.com/Musa-project-1/FinKas/releases/"))
             && validate_external_url(raw, DEFAULT_ORIGIN).is_ok()
     });
     Ok(UpdateCheckResult {
@@ -118,12 +119,12 @@ mod tests {
     async fn checks_headers_release_links_and_unicode_notes() {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let api = format!("http://{}", server.local_addr().unwrap());
-        let valid = "https://github.com/Musa-project-1/FinKas/releases/tag/v1.2.0-native";
+        let valid = "https://github.com/Musa-project-1/Arca/releases/tag/v2.2.0-native";
         let worker = thread::spawn(move || {
             for url in [
                 valid,
                 "https://example.org/",
-                "https://github.com/Musa-project-1/FinKas/releases/../settings",
+                "https://github.com/Musa-project-1/Arca/releases/../settings",
             ] {
                 let (mut socket, _) = server.accept().unwrap();
                 let mut reader = BufReader::new(&socket);
@@ -132,7 +133,7 @@ mod tests {
                     assert!(reader.read_line(&mut headers).unwrap() > 0);
                 }
                 let headers = headers.to_lowercase();
-                assert!(headers.contains("user-agent: finkas/1.1.0"));
+                assert!(headers.contains("user-agent: arca/1.1.0"));
                 assert!(headers.contains("accept: application/vnd.github+json"));
                 let body = serde_json::json!({
                     "tag_name":"v1.2.0-native","html_url":url,"body":"界".repeat(1201)

@@ -191,7 +191,7 @@ const isEnglish = () => document.body?.dataset?.lang === "en";
 const syncLoginGroupContext = () => {
   const groupEl = document.getElementById("auth-login-group-name");
   if (!groupEl) return;
-  const activeGroupName = document.getElementById("app-group-name")?.textContent?.trim() || "Finkas";
+  const activeGroupName = document.getElementById("app-group-name")?.textContent?.trim() || "Arca";
   groupEl.textContent = activeGroupName;
 };
 
@@ -374,7 +374,7 @@ export const submitLoginAdmin = async (e: Event) => {
     btn.setAttribute("aria-busy", "true");
   }
 
-  const groupName = document.getElementById("app-group-name")?.textContent?.trim() || "Finkas";
+  const groupName = document.getElementById("app-group-name")?.textContent?.trim() || "Arca";
   startLoginSavingStage(groupName);
   const startedAt = Date.now();
 
@@ -503,7 +503,7 @@ export const loginGoogleSuperAdminAction = async () => {
           }
 
           const loginModal = (document.getElementById("modal-login") as HTMLDialogElement | null);
-          const groupName = document.getElementById("app-group-name")?.textContent?.trim() || "Finkas";
+          const groupName = document.getElementById("app-group-name")?.textContent?.trim() || "Arca";
           const motionOk = Boolean(
             globalThis.window?.matchMedia?.("(prefers-reduced-motion: no-preference)")?.matches &&
             typeof globalThis.setTimeout === "function"
@@ -584,7 +584,7 @@ export const logoutAdminAction = async () => {
 
   if (typeof document !== "undefined") {
     const nameEl = document.getElementById("app-group-name");
-    if (nameEl) nameEl.textContent = "Finkas";
+    if (nameEl) nameEl.textContent = "Arca";
     if (document.body?.dataset) {
       document.body.dataset.workspaceState = "idle";
       delete document.body.dataset.workspaceGroup;

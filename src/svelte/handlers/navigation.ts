@@ -261,7 +261,7 @@ const prepareCommandHubModal = () => {
 
   const groupLabel = document.getElementById('command-footer-group');
   if (groupLabel) {
-    const activeGroupName = document.getElementById('app-group-name')?.textContent?.trim() || 'Finkas';
+    const activeGroupName = document.getElementById('app-group-name')?.textContent?.trim() || 'Arca';
     groupLabel.textContent = `Grup: ${activeGroupName}`;
   }
   syncNavGroupVisibility();

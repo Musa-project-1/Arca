@@ -13,18 +13,18 @@ const indexHtml = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Finkas</title>
+  <title>Arca</title>
   <meta name="description" content="Aplikasi Manajemen Kas & Iuran Anggota">
-  <meta name="theme-color" content="#f4f7fb">
+  <meta name="theme-color" content="#EAEFF5">
 
   <!-- Social Preview / Open Graph -->
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Finkas">
-  <meta property="og:title" content="Finkas: Pembukuan Kas & Iuran Anggota">
+  <meta property="og:site_name" content="Arca">
+  <meta property="og:title" content="Arca: Pembukuan Kas & Iuran Anggota">
   <meta property="og:description" content="Pembukuan kas kelompok yang sederhana, rapi, dan terbuka.">
   <meta property="og:image" content="icons/icon-512.png">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Finkas: Pembukuan Kas & Iuran Anggota">
+  <meta name="twitter:title" content="Arca: Pembukuan Kas & Iuran Anggota">
   <meta name="twitter:description" content="Pembukuan kas kelompok yang sederhana, rapi, dan terbuka.">
   <meta name="twitter:image" content="icons/icon-512.png">
 
@@ -52,18 +52,18 @@ const onboardingHtml = `<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Finkas - Pembukuan Kas Komunitas Modern &amp; Terbuka</title>
+  <title>Arca - Pembukuan Kas Komunitas Modern &amp; Terbuka</title>
   <meta name="description" content="Pembukuan kas kelompok yang sederhana, rapi, dan terbuka untuk RT/RW, kas kelas, dan arisan.">
   <meta id="meta-theme-color" name="theme-color" content="#faf8f6">
 
   <!-- Social Preview / Open Graph -->
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Finkas">
-  <meta property="og:title" content="Finkas - Pembukuan Kas Komunitas Modern &amp; Terbuka">
+  <meta property="og:site_name" content="Arca">
+  <meta property="og:title" content="Arca - Pembukuan Kas Komunitas Modern &amp; Terbuka">
   <meta property="og:description" content="Pembukuan kas kelompok yang sederhana, rapi, dan terbuka.">
   <meta property="og:image" content="icons/icon-512.png">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Finkas - Pembukuan Kas Komunitas Modern &amp; Terbuka">
+  <meta name="twitter:title" content="Arca - Pembukuan Kas Komunitas Modern &amp; Terbuka">
   <meta name="twitter:description" content="Pembukuan kas kelompok yang sederhana, rapi, dan terbuka.">
   <meta name="twitter:image" content="icons/icon-512.png">
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
@@ -87,9 +87,9 @@ const privacyHtml = `<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>Kebijakan Privasi - Finkas</title>
-  <meta name="description" content="Kebijakan Privasi dan Perlindungan Data Aplikasi Pembukuan Kas Finkas.">
-  <meta name="theme-color" content="#f4f7fb">
+  <title>Kebijakan Privasi - Arca</title>
+  <meta name="description" content="Kebijakan Privasi dan Perlindungan Data Aplikasi Pembukuan Kas Arca.">
+  <meta name="theme-color" content="#EAEFF5">
   <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
   <link rel="stylesheet" href="fonts/phosphor/phosphor.css">
 </head>

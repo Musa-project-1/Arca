@@ -406,7 +406,7 @@ export component SettingsView inherits VerticalLayout {
 
     // About & Updates
     in property <string> vault-mode: "os-keyring";
-    in property <string> update-status-text: "Versi terpasang: Finkas v2.1.7";
+    in property <string> update-status-text: "Versi terpasang: Arca v2.2.0";
     in property <string> update-notes: "";
     in property <bool> update-available: false;
     in property <bool> update-checking: false;
@@ -1184,11 +1184,13 @@ export component SettingsView inherits VerticalLayout {
                 spacing: 12px;
                 Rectangle {
                     width: 48px; height: 48px; border-radius: 12px;
-                    background: Theme.accent-tint;
-                    border-width: 0px;
+                    background: Theme.dark-mode ? Theme.sidebar-bg : Theme.accent;
+                    border-width: Theme.dark-mode ? 1px : 0px;
+                    border-color: Theme.accent.with-alpha(0.38);
                     BrandLogo {
-                        x: 6px; y: 6px; width: 36px; height: 36px;
-                        dark: Theme.dark-mode;
+                        x: 8px; y: 8px; width: 32px; height: 32px;
+                        dark: true;
+                        tint: Theme.dark-mode ? Theme.accent : #FFFFFF;
                     }
                 }
                 VerticalLayout {
@@ -1199,7 +1201,7 @@ export component SettingsView inherits VerticalLayout {
                         alignment: start;
                         spacing: 8px;
                         Text {
-                            text: "Finkas v2.1.7";
+                            text: "Arca v2.2.0";
                             font-family: Theme.font-display;
                             font-size: 16px;
                             font-weight: 700;

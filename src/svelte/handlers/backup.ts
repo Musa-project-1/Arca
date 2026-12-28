@@ -104,7 +104,7 @@ export const exportJSONBackup = async (btn?: HTMLElement | null) => {
   const backupData = res.data.snapshot;
   const gid = getActiveGroupId();
   const jsonStr = JSON.stringify(backupData, null, 2);
-  const filename = `Finkas_Backup_${gid}_${new Date().toISOString().slice(0, 10)}.json`;
+  const filename = `Arca_Backup_${gid}_${new Date().toISOString().slice(0, 10)}.json`;
 
   const mimeType = 'application/json;charset=utf-8';
   let savedPath;

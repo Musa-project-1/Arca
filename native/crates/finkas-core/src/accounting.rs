@@ -327,7 +327,7 @@ impl CashReport<'_> {
         let text = |s: &str| escape_csv_formula(s, false);
         let mut lines = vec![];
         for (label, value) in [
-            ("Laporan Kas Bulanan Finkas", ""),
+            ("Laporan Kas Bulanan Arca", ""),
             ("Periode", &self.month),
             ("Zona Waktu", "Asia/Jakarta (WIB)"),
             ("Waktu Dibuat", &self.generated_at),

@@ -189,7 +189,7 @@ component WindowControlsBar inherits HorizontalLayout {
 
 export component AppWindow inherits Window {
     forward-focus: key-scope;
-    title: "Finkas — Kas Organisasi";
+    title: "Arca — Kas Organisasi";
     icon: @image-url("../assets/finkas-icon.png");
     default-font-family: "IBM Plex Sans";
     no-frame: !root.is-android;
@@ -261,7 +261,7 @@ export component AppWindow inherits Window {
     in-out property <string> admin-email: "";
     in-out property <string> admin-view-mode: "anggota"; // "admin" | "anggota"
     in-out property <string> active-group-id: "";
-    in-out property <string> active-group-name: "Finkas";
+    in-out property <string> active-group-name: "Arca";
     in-out property <[GroupItem]> groups: [];
     in-out property <int> pending-queue-count: 0;
     in-out property <bool> ledger-ready: false;
@@ -405,7 +405,7 @@ export component AppWindow inherits Window {
     in-out property <bool> backup-busy: false;
     in-out property <bool> snapshot-busy: false;
     in-out property <string> vault-mode: "os-keyring";
-    in-out property <string> update-status-text: "Versi terpasang: Finkas v2.1.7";
+    in-out property <string> update-status-text: "Versi terpasang: Arca v2.2.0";
     in-out property <string> update-notes: "";
     in-out property <bool> update-available: false;
     in-out property <bool> update-checking: false;
@@ -1167,7 +1167,7 @@ export component AppWindow inherits Window {
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
-                                Text { text: "Finkas"; font-family: Theme.font-display; font-size: 15px; font-weight: 700; color: Theme.sidebar-text; letter-spacing: -0.2px; }
+                                Text { text: "Arca"; font-family: Theme.font-display; font-size: 15px; font-weight: 700; color: Theme.sidebar-text; letter-spacing: -0.2px; }
                                 Text { text: root.is-admin ? (root.is-super-admin ? "Super Admin" : "Pengurus") : "Anggota"; font-size: 11px; font-weight: 500; color: Theme.sidebar-faint; }
                             }
                             Rectangle {
@@ -3342,7 +3342,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Text { horizontal-stretch: 0; text: root.wib-clock; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                Text { horizontal-stretch: 0; text: "v2.1.7"; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.accent-strong; vertical-alignment: center; }
+                Text { horizontal-stretch: 0; text: "v2.2.0"; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.accent-strong; vertical-alignment: center; }
             }
         }
 

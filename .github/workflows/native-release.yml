@@ -109,7 +109,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "native/target/release/bundle" | Out-Null
           $bin = (Resolve-Path "native/target/release/finkas.exe").Path
           $icon = (Resolve-Path "native/crates/finkas-app/assets/finkas.ico").Path
-          $out = Join-Path (Resolve-Path "native/target/release/bundle").Path "Finkas_$($env:VERSION)_x64-setup.exe"
+          $out = Join-Path (Resolve-Path "native/target/release/bundle").Path "Arca_$($env:VERSION)_x64-setup.exe"
           & $makensis `
             "-DVERSION=$($env:VERSION)" `
             "-DBINARY=$bin" `
@@ -481,8 +481,8 @@ jobs:
 
             signer_fp=""
             for entry in \
-              "arm64-v8a:x86_64:${arm64_src}:Finkas_${VERSION}_android-arm64.apk:${ARM64_CODE}" \
-              "x86_64:arm64-v8a:${x86_64_src}:Finkas_${VERSION}_android-x86_64.apk:${X86_64_CODE}"; do
+              "arm64-v8a:x86_64:${arm64_src}:Arca_${VERSION}_android-arm64.apk:${ARM64_CODE}" \
+              "x86_64:arm64-v8a:${x86_64_src}:Arca_${VERSION}_android-x86_64.apk:${X86_64_CODE}"; do
               IFS=':' read -r abi other_abi apk_src dst_name expected_code <<< "$entry"
               apk_dst="$OUT_DIR/$dst_name"
               "$zipalign" -P 16 -f 4 "$apk_src" "$apk_dst"
@@ -533,7 +533,7 @@ jobs:
               exit 1
             fi
             aab_src="${aab_files[0]}"
-            aab_dst="$OUT_DIR/Finkas_${VERSION}_android.aab"
+            aab_dst="$OUT_DIR/Arca_${VERSION}_android.aab"
             cp "$aab_src" "$aab_dst"
             jarsigner -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD \
               -keypass:env ANDROID_KEY_PASSWORD "$aab_dst" "$ANDROID_KEY_ALIAS"
@@ -787,8 +787,8 @@ jobs:
             fi
             print_mib "$aab_dst"
           else
-            arm64_dst="$OUT_DIR/Finkas_${VERSION}_android-debug-arm64.apk"
-            x86_64_dst="$OUT_DIR/Finkas_${VERSION}_android-debug-x86_64.apk"
+            arm64_dst="$OUT_DIR/Arca_${VERSION}_android-debug-arm64.apk"
+            x86_64_dst="$OUT_DIR/Arca_${VERSION}_android-debug-x86_64.apk"
             cp "$arm64_src" "$arm64_dst"
             cp "$x86_64_src" "$x86_64_dst"
             verify_abi_entries "$arm64_dst" "arm64-v8a" "x86_64"
@@ -858,9 +858,9 @@ jobs:
           fi
 
           for required in \
-            "Finkas_${VERSION}_android-arm64.apk" \
-            "Finkas_${VERSION}_android-x86_64.apk" \
-            "Finkas_${VERSION}_android.aab"; do
+            "Arca_${VERSION}_android-arm64.apk" \
+            "Arca_${VERSION}_android-x86_64.apk" \
+            "Arca_${VERSION}_android.aab"; do
             if [[ ! -f "release-installers/$required" ]]; then
               echo "Missing required Android release artifact: $required" >&2
               exit 1
@@ -874,7 +874,7 @@ jobs:
           installers+=("release-installers/SHA256SUMS.txt")
 
           notes_file="native/releases/${GITHUB_REF_NAME}.md"
-          title="Finkas ${GITHUB_REF_NAME%-native}"
+          title="Arca ${GITHUB_REF_NAME%-native}"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${installers[@]}" --clobber
             if [[ -f "$notes_file" ]]; then

@@ -2,6 +2,19 @@
   import { selectStatsMonth, statsStore as vm } from '../stores/stats.svelte';
 
   const hitTargets: SVGRectElement[] = [];
+  function registerHitTarget(node: SVGRectElement, index: number) {
+    hitTargets[index] = node;
+    return {
+      update(nextIndex: number) {
+        if (hitTargets[index] === node) delete hitTargets[index];
+        index = nextIndex;
+        hitTargets[index] = node;
+      },
+      destroy() {
+        if (hitTargets[index] === node) delete hitTargets[index];
+      }
+    };
+  }
   let curvePathEl = $state<SVGPathElement>();
   let month = $derived(vm.months[vm.selectedMonth]);
   let maxTickChars = $derived(
@@ -62,7 +75,7 @@
             <circle class="chart-dot" class:is-selected={vm.selectedMonth === m.index} cx={m.dotX} cy={m.dotY} r={vm.selectedMonth === m.index ? 5.5 : 4} fill="var(--surface)" stroke="var(--hybrid-paid)" stroke-width="2" />
           {/each}
           {#each vm.months as m (m.index)}
-            <rect bind:this={hitTargets[m.index]} x={m.hitX} y={m.hitY} width={m.hitW} height={m.hitH} rx="8" tabindex="0" role="button"
+            <rect use:registerHitTarget={m.index} x={m.hitX} y={m.hitY} width={m.hitW} height={m.hitH} rx="8" tabindex="0" role="button"
               aria-pressed={vm.selectedMonth === m.index} aria-label={`Detail bulan ${m.label}`} class="chart-hit-rect" class:is-selected={vm.selectedMonth === m.index}
               onmouseenter={() => selectStatsMonth(m.index)} onfocus={() => selectStatsMonth(m.index)}
               onclick={() => selectStatsMonth(m.index)} onkeydown={(event) => handleHitKeydown(event, m.index)} />

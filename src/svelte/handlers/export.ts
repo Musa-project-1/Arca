@@ -32,7 +32,7 @@ export const cetakStruk = (idTrx: string) => {
       .seal-halo,.seal-track-ring,.seal-core-ring{fill:none;stroke:currentColor}.seal-core{fill:currentColor}
       .seal-check{fill:none;stroke:white;stroke-width:2.3}
       .receipt-seal[data-tone="verified"]{color:#174ea6}
-    </style></head><body><header><h1>Finkas · Bukti Transaksi</h1><p>${escapeHtml(receipt.group)} · ${escapeHtml(receipt.transaction.ID_Transaksi)}</p></header>
+    </style></head><body><header><h1>Arca · Bukti Transaksi</h1><p>${escapeHtml(receipt.group)} · ${escapeHtml(receipt.transaction.ID_Transaksi)}</p></header>
     ${renderReceiptHtml(receipt)}</body></html>`;
 
   if (isNativeApp()) return previewNativePrint('Struk Transaksi', html);

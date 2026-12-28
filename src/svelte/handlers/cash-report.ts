@@ -164,7 +164,7 @@ export const printMonthlyCashReport = (targetMonth?: string, options: { allowInc
   }
 
   const groupId = getActiveGroupId();
-  const groupName = getGroupName(groupId) || 'Finkas';
+  const groupName = getGroupName(groupId) || 'Arca';
   const html = formatReportToHTML(report, { groupName });
 
   if (isNativeApp()) {

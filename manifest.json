@@ -1,13 +1,13 @@
 {
-  "name": "Finkas",
-  "short_name": "Finkas",
+  "name": "Arca",
+  "short_name": "Arca",
   "description": "Aplikasi Manajemen Kas & Iuran Anggota",
   "id": "/",
   "start_url": "index.html",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#e8f1f6",
-  "theme_color": "#0052ff",
+  "background_color": "#EAEFF5",
+  "theme_color": "#1D4ED8",
   "icons": [
     {
       "src": "icons/icon-192.png",

@@ -284,7 +284,7 @@ export const initKasiStage = () => {
 
   document.addEventListener('finkas:modal-opened', (e) => {
     if (e.detail?.id !== 'modal-faq') return;
-    const groupName = document.getElementById('app-group-name')?.textContent?.trim() || getGroupName(getActiveGroupId()) || 'Finkas';
+    const groupName = document.getElementById('app-group-name')?.textContent?.trim() || getGroupName(getActiveGroupId()) || 'Arca';
     const greeting = getIsAdminView()
       ? (isEn() ? `Meow Treasurer! Ready in ${groupName}? Pet Kasi or test tricks while managing kas.` : `Miaw Pengurus! Di buku ${groupName}, elus Kasi atau coba trik sambil kelola kas.`)
       : (isEn() ? `Meow! I'm Kasi, your ledger companion in ${groupName}. Pet me, toss coins, or check the guide!` : `Miaw! Saya Kasi si kucing kas (${groupName}). Elus kepalaku, beri koin, atau baca panduan di bawah!`);

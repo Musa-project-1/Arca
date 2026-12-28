@@ -419,7 +419,7 @@ export const exportAuditLogCsv = async () => {
   const csvContent = `\uFEFF${lines.join('\r\n')}\r\n`;
   const gid = getActiveGroupId() || 'grup';
   const dateStamp = new Date().toISOString().slice(0, 10);
-  const filename = `Finkas_Audit_${gid}_${dateStamp}.csv`;
+  const filename = `Arca_Audit_${gid}_${dateStamp}.csv`;
   const mimeType = 'text/csv;charset=utf-8';
   let savedPath: string | undefined;
 

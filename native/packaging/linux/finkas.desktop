@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Finkas
+Name=Arca
 GenericName=Organization Cash & Dues Ledger
-Comment=Offline-first organization cash ledger and dues matrix (Pure Rust + Slint)
+Comment=Offline-first organization cash ledger and dues matrix (Arca — Pure Rust + Slint)
 Exec=finkas
 Icon=finkas
 Terminal=false

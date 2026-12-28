@@ -362,7 +362,7 @@ pub fn open_print_html(html: &str, stem: &str) -> Result<PathBuf, String> {
     ensure_private_dir(&print_dir);
     let safe_stem = sanitize_stem(stem);
     let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    let path = print_dir.join(format!("Finkas_{safe_stem}_{stamp}.html"));
+    let path = print_dir.join(format!("Arca_{safe_stem}_{stamp}.html"));
     let hardened = inject_print_csp(html);
     write_atomic(&print_dir, &path, hardened.as_bytes())?;
 
@@ -799,7 +799,7 @@ pub fn pick_json_file() -> Result<Option<(String, PathBuf, Vec<u8>)>, String> {
     #[cfg(not(target_os = "android"))]
     {
         let picked = rfd::FileDialog::new()
-            .add_filter("Snapshot JSON Finkas", &["json"])
+            .add_filter("Snapshot JSON Arca", &["json"])
             .pick_file();
         let Some(path) = picked else {
             return Ok(None);
@@ -834,7 +834,7 @@ pub fn send_os_notification(title: &str, body: &str) {
     #[cfg(not(any(test, target_os = "android")))]
     {
         let _ = notify_rust::Notification::new()
-            .appname("Finkas")
+            .appname("Arca")
             .summary(title)
             .body(body)
             .show();

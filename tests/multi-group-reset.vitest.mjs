@@ -70,7 +70,7 @@ test('boot, switch, reentry and exit publish the header and canonical event once
     [{ groupId: 'GRP-A', previousGroupId: '' }, 'Old group', 'Old group', null, false],
     [{ groupId: 'GRP-B', previousGroupId: 'GRP-A' }, 'New group', 'New group', '1', false],
     [{ groupId: 'GRP-B', previousGroupId: 'GRP-B' }, 'New group', 'New group', '1', false],
-    [{ groupId: '', previousGroupId: 'GRP-B' }, 'Finkas', null, null, false]
+    [{ groupId: '', previousGroupId: 'GRP-B' }, 'Arca', null, null, false]
   ]);
   assert.equal(state.getActiveGroupId(), '');
   closeModal('modal-groups');

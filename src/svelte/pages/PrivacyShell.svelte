@@ -1,9 +1,9 @@
   <header class="privacy-topbar">
     <div class="privacy-topbar-inner">
       <a href="index.html" class="privacy-brand-link">
-        <img src="icons/icon-light-192.svg" alt="Logo Finkas" class="brand-logo-light">
-        <img src="icons/icon-192.svg" alt="Logo Finkas" class="brand-logo-dark">
-        <span class="privacy-brand-name">Finkas</span>
+        <img src="icons/icon-light-192.svg" alt="Logo Arca" class="brand-logo-light">
+        <img src="icons/icon-192.svg" alt="Logo Arca" class="brand-logo-dark">
+        <span class="privacy-brand-name">Arca</span>
         <span class="privacy-brand-sep" aria-hidden="true">/</span>
         <span class="privacy-brand-crumb" data-i18n="crumb">Privasi</span>
       </a>
@@ -35,7 +35,7 @@
 
       <h1 data-i18n="title">Kebijakan Privasi</h1>
 
-      <p class="privacy-lead" data-i18n="lead">Finkas berkomitmen menjaga privasi dan integritas data keuangan kelompok Anda dengan prinsip sederhana, transparan, dan terisolasi.</p>
+      <p class="privacy-lead" data-i18n="lead">Arca berkomitmen menjaga privasi dan integritas data keuangan kelompok Anda dengan prinsip sederhana, transparan, dan terisolasi.</p>
 
       <div class="privacy-meta-strip">
         <span class="privacy-meta-chip"><i class="ph ph-calendar-check" aria-hidden="true"></i><span data-i18n="metaUpdated">Pembaruan terakhir: September 2026</span></span>
@@ -117,7 +117,7 @@
       <section id="data-dikelola" tabindex="-1" class="privacy-section">
         <span class="privacy-sec-tag" data-i18n="sec1Tag">01 · Inventaris Data</span>
         <h2 data-i18n="sec1Title">1. Data yang Dikelola</h2>
-        <p data-i18n="sec1Intro">Finkas hanya menyimpan informasi yang diperlukan pengurus dan anggota untuk menjalankan pembukuan kas kelompok secara akurat.</p>
+        <p data-i18n="sec1Intro">Arca hanya menyimpan informasi yang diperlukan pengurus dan anggota untuk menjalankan pembukuan kas kelompok secara akurat.</p>
 
         <ul class="privacy-item-list">
           <li class="privacy-item-card">
@@ -191,7 +191,7 @@
       <section id="tanpa-pelacak" tabindex="-1" class="privacy-section">
         <span class="privacy-sec-tag" data-i18n="sec4Tag">04 · Prinsip Netralitas</span>
         <h2 data-i18n="sec4Title">4. Ketiadaan Pelacak Komersial</h2>
-        <p data-i18n="sec4Body">Finkas tidak menjual, menyewakan, atau membagikan data pengguna maupun data transaksi kepada pihak ketiga untuk periklanan. Seluruh sistem ditujukan murni demi efisiensi pembukuan kas komunitas.</p>
+        <p data-i18n="sec4Body">Arca tidak menjual, menyewakan, atau membagikan data pengguna maupun data transaksi kepada pihak ketiga untuk periklanan. Seluruh sistem ditujukan murni demi efisiensi pembukuan kas komunitas.</p>
       </section>
 
       <section id="hak-pengguna" tabindex="-1" class="privacy-section">
@@ -201,7 +201,7 @@
       </section>
 
       <footer class="privacy-footer-card">
-        <p class="privacy-footer-copy" data-i18n="footerCopy">&copy; 2025–2026 Finkas · Pembukuan kas kelompok yang sederhana, transparan, dan terisolasi.</p>
+        <p class="privacy-footer-copy" data-i18n="footerCopy">&copy; 2025–2026 Arca · Pembukuan kas kelompok yang sederhana, transparan, dan terisolasi.</p>
         <div class="privacy-footer-actions">
           <a class="privacy-cta-primary" href="index.html">
             <i class="ph-bold ph-arrow-left" aria-hidden="true"></i>

@@ -99,7 +99,7 @@ describe('Phase 1 Reactive Foundation', () => {
 
     const instance = mount(ModalDialog, {
       target: host,
-      props: { id: 'modal-about', ariaLabel: 'Tentang Finkas' },
+      props: { id: 'modal-about', ariaLabel: 'Tentang Arca' },
     });
     flushSync();
 

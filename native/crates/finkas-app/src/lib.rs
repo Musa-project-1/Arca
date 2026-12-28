@@ -94,6 +94,17 @@ static ANDROID_HEARTBEAT_MISSED: AtomicBool = AtomicBool::new(false);
 #[cfg(target_os = "android")]
 static ANDROID_FOCUS_DIRTY: AtomicBool = AtomicBool::new(false);
 
+pub(crate) fn is_app_foreground() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        ANDROID_FOREGROUND.load(Ordering::SeqCst)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        true
+    }
+}
+
 #[cfg(target_os = "android")]
 fn notify_android_focus_async(focused: bool) {
     ANDROID_FOREGROUND.store(focused, Ordering::SeqCst);
@@ -442,7 +453,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         std::sync::mpsc::Receiver<MenuEvent>,
     )> = (|| {
         let menu = Menu::new();
-        let open_item = MenuItem::new("Buka Finkas", true, None);
+        let open_item = MenuItem::new("Buka Arca", true, None);
         let privacy_item = MenuItem::new("Mode Privasi", true, None);
         let quit_item = MenuItem::new("Keluar", true, None);
         let open_id = open_item.id().clone();
@@ -455,7 +466,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         let icon = TrayNativeIcon::from_rgba(rgba, w, h).ok()?;
         let tray = TrayIconBuilder::new()
             .with_menu(Box::new(menu))
-            .with_tooltip(format!("Finkas v{}", crate::controller::APP_VERSION))
+            .with_tooltip(format!("Arca v{}", crate::controller::APP_VERSION))
             .with_icon(icon)
             .build()
             .ok()?;
@@ -491,7 +502,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
         c.push_toast(
             &ui,
             0,
-            &format!("Finkas Native v{} siap", crate::controller::APP_VERSION),
+            &format!("Arca Native v{} siap", crate::controller::APP_VERSION),
             "Menghubungkan ke server & cache lokal...",
             "",
         );

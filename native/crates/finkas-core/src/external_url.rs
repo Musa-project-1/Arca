@@ -19,19 +19,21 @@ pub fn validate_external_url(raw: &str, public_origin: &str) -> Result<Url, &'st
     let url = Url::parse(raw).map_err(|_| INVALID)?;
     let origin = url.origin().ascii_serialization();
     if url.host_str() == Some("github.com") {
-        const RELEASES: &str = "/Musa-project-1/FinKas/releases";
+        const RELEASES: [&str; 2] = [
+            "/Musa-project-1/Arca/releases",
+            "/Musa-project-1/FinKas/releases",
+        ];
         // URL parsing normalizes dot segments, including percent-encoded ones.
         let raw_path = raw["https://".len() + authority.len()..]
             .split(['?', '#'])
             .next()
             .unwrap();
-        if authority != "github.com"
-            || raw_path != url.path()
-            || !url
-                .path()
-                .strip_prefix(RELEASES)
+        let allowed_release_path = RELEASES.iter().any(|prefix| {
+            url.path()
+                .strip_prefix(prefix)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-        {
+        });
+        if authority != "github.com" || raw_path != url.path() || !allowed_release_path {
             return Err(INVALID);
         }
     } else if !["https://wa.me", DEFAULT_ORIGIN, public_origin].contains(&origin.as_str()) {
@@ -48,6 +50,8 @@ mod tests {
     fn only_finkas_github_releases() {
         let check = |s| validate_external_url(s, DEFAULT_ORIGIN);
         for url in [
+            "https://github.com/Musa-project-1/Arca/releases",
+            "https://github.com/Musa-project-1/Arca/releases/tag/v2.2.0-native",
             "https://github.com/Musa-project-1/FinKas/releases",
             "https://github.com/Musa-project-1/FinKas/releases/tag/v1.2.0-native",
         ] {
@@ -55,12 +59,15 @@ mod tests {
         }
         for url in [
             "https://github.com/other/repo",
+            "https://github.com/Musa-project-1/Arca/issues",
+            "https://github.com/Musa-project-1/Arca/releases-evil",
+            "https://github.com/Musa-project-1/Arca/releases/../settings",
             "https://github.com/Musa-project-1/FinKas/issues",
             "https://github.com/Musa-project-1/FinKas/releases-evil",
             "https://github.com/Musa-project-1/FinKas/releases/../settings",
             "https://github.com/Musa-project-1/FinKas/releases/tag/%2e%2e/latest",
-            "https://user@github.com/Musa-project-1/FinKas/releases/",
-            "https://github.com.evil/Musa-project-1/FinKas/releases/",
+            "https://user@github.com/Musa-project-1/Arca/releases/",
+            "https://github.com.evil/Musa-project-1/Arca/releases/",
         ] {
             assert!(check(url).is_err(), "{url}");
         }

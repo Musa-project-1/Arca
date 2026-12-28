@@ -143,11 +143,11 @@
   <header class="header hybrid-topbar">
     <div class="hybrid-topbar-inner">
       <div class="header-left">
-        <button type="button" class="brand-link connection-status" id="btn-about" data-action="open-about" title="Tentang Finkas" aria-label="Finkas: Status Online" onclick={onOpenAbout}>
-          <img src="icons/icon-light-192.svg" alt="Logo Finkas" class="brand-logo-img brand-logo-light">
-          <img src="icons/icon-192.svg" alt="Logo Finkas" class="brand-logo-img brand-logo-dark">
+        <button type="button" class="brand-link connection-status" id="btn-about" data-action="open-about" title="Tentang Arca" aria-label="Arca: Status Online" onclick={onOpenAbout}>
+          <img src="icons/icon-light-192.svg" alt="Logo Arca" class="brand-logo-img brand-logo-light">
+          <img src="icons/icon-192.svg" alt="Logo Arca" class="brand-logo-img brand-logo-dark">
           <span class="status-dot"></span>
-          <span class="workspace-brand"><strong>Finkas</strong><small>Buku Kas Digital</small></span>
+          <span class="workspace-brand"><strong>Arca</strong><small>Buku Kas Digital</small></span>
         </button>
         <button type="button" class="group-name" id="app-group-name" data-action="open-groups" title="Pilih Grup" aria-label="Pilih Grup" onclick={onOpenGroups}></button>
         <button type="button" class="group-queue-pill admin-only" id="group-queue-badge" data-action="open-offline-queue" hidden title="Antrean transaksi offline" aria-label="Antrean transaksi offline" onclick={onOpenOfflineQueue}>
@@ -206,7 +206,7 @@
       <div>
         <span class="group-overview-role non-admin-only"><i class="ph ph-eye" aria-hidden="true"></i> <span data-i18n="role.member">Tampilan Anggota · Transparansi Kas</span></span>
         <span class="group-overview-role admin-only"><i class="ph ph-shield-check" aria-hidden="true"></i> <span data-i18n="role.admin">Mode Pengurus</span></span>
-        <h1 id="group-overview-name" tabindex="-1">Finkas</h1>
+        <h1 id="group-overview-name" tabindex="-1">Arca</h1>
         <div class="group-overview-meta">
           <span id="group-overview-fee"></span>
           <span id="group-overview-members"></span>
@@ -707,7 +707,7 @@
         </svg>
         <div class="guided-tour-head-text">
           <p id="guided-tour-count"></p>
-          <h2 id="guided-tour-title" tabindex="-1">Panduan Finkas</h2>
+          <h2 id="guided-tour-title" tabindex="-1">Panduan Arca</h2>
         </div>
       </div>
       <p id="guided-tour-description"></p>

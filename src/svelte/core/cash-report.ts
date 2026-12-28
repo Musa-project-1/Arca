@@ -377,7 +377,7 @@ export const formatReportToCSV = (report: ReturnType<typeof buildMonthlyCashRepo
   const row = (...cells: (string | number)[]) => lines.push(cells.join(separator));
 
   // Metadata headers
-  row(escapeCsvFormula('Laporan Kas Bulanan Finkas'), escapeCsvFormula(''));
+  row(escapeCsvFormula('Laporan Kas Bulanan Arca'), escapeCsvFormula(''));
   row(escapeCsvFormula('Periode'), escapeCsvFormula(report.month));
   row(escapeCsvFormula('Zona Waktu'), escapeCsvFormula(`${report.timeZone} (WIB)`));
   row(escapeCsvFormula('Waktu Dibuat'), escapeCsvFormula(report.generatedAt));
@@ -557,7 +557,7 @@ export const formatReportToHTML = (report: ReturnType<typeof buildMonthlyCashRep
 
   <div class="footer">
     <div>
-      <p style="color:#64748b;font-size:11px;">Dicetak otomatis melalui sistem Finkas.<br>Kebenaran data sesuai dengan transaksi tercatat.</p>
+      <p style="color:#64748b;font-size:11px;">Dicetak otomatis melalui sistem Arca.<br>Kebenaran data sesuai dengan transaksi tercatat.</p>
     </div>
     <div class="signature">
       <p>Mengetahui,</p>

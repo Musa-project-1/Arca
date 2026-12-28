@@ -101,7 +101,7 @@ export const writeClipboardText = (text: string) =>
   isNativeApp() ? nativeClipboardWrite(text) : navigator.clipboard.writeText(text);
 export const nativeConfirm = (title: string, message: string) =>
   invoke<boolean>('finkas_confirm', { title, message });
-export const confirmAction = (message: string, title = 'Finkas') =>
+export const confirmAction = (message: string, title = 'Arca') =>
   isNativeApp() ? nativeConfirm(title, message).catch(() => false) : window.confirm(message);
 
 export const nativeSetWindowTitle = (title: string) => invoke<void>('finkas_set_window_title', { title });
