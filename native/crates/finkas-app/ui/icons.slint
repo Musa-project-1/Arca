@@ -94,3 +94,62 @@ export component BrandLogo inherits Image {
     colorize: root.tint;
     image-fit: contain;
 }
+
+// Theme-adaptive Arca squircle emblem (auto-matches active palette & Light/Dark mode).
+export component BrandBadge inherits Rectangle {
+    in property <length> size: 32px;
+    in property <length> radius: 9px;
+    in property <length> icon-inset: 4px;
+    in property <color> badge-bg: Theme.logo-bg;
+    in property <color> badge-fg: Theme.logo-fg;
+    in property <color> badge-border: Theme.logo-border;
+    in property <bool> show-border: Theme.logo-has-border;
+
+    width: root.size;
+    height: root.size;
+    border-radius: root.radius;
+    background: root.badge-bg;
+    border-width: root.show-border ? 1px : 0px;
+    border-color: root.badge-border;
+    clip: true;
+
+    animate background { duration: Theme.t-color; }
+    animate border-color { duration: Theme.t-color; }
+
+    BrandLogo {
+        x: root.icon-inset;
+        y: root.icon-inset;
+        width: root.size - root.icon-inset * 2;
+        height: root.size - root.icon-inset * 2;
+        dark: true;
+        tint: root.badge-fg;
+    }
+
+    @children
+}
+
+// Official AR[Arc]A duotone wordmark (537:157 aspect ratio, dynamically tinted per theme).
+export component BrandWordmark inherits Rectangle {
+    in property <length> wordmark-height: 22px;
+    in property <color> text-color: Theme.text-main;
+    in property <color> arc-color: Theme.accent;
+
+    width: root.wordmark-height * 3.42;
+    height: root.wordmark-height;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../assets/arca-wordmark-letters.svg");
+        colorize: root.text-color;
+        image-fit: contain;
+    }
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("../assets/arca-wordmark-arc.svg");
+        colorize: root.arc-color;
+        image-fit: contain;
+    }
+}

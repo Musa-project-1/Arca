@@ -1,5 +1,5 @@
 import { Theme } from "tokens.slint";
-import { BrandLogo, Icon } from "icons.slint";
+import { BrandWordmark, Icon } from "icons.slint";
 
 export struct OdoSlot {
     glyph: string,
@@ -2757,46 +2757,18 @@ export component SplashLaunchOverlay inherits Rectangle {
         alignment: center;
         spacing: 0px;
 
-        // 72x72 official app logo badge
+        // Official AR[Arc]A hero wordmark
         HorizontalLayout {
             alignment: center;
 
-            Rectangle {
-                width: 72px;
-                height: 72px;
-                border-radius: 20px;
-                background: Theme.dark-mode ? Theme.sidebar-bg : Theme.accent;
-                border-width: Theme.dark-mode ? 1px : 0px;
-                border-color: Theme.accent.with-alpha(0.38);
-                drop-shadow-blur: 24px;
-                drop-shadow-offset-y: 10px;
-                drop-shadow-color: Theme.accent.with-alpha(Theme.dark-mode ? 0.30 : 0.24);
-                clip: true;
-
-                BrandLogo {
-                    x: 12px;
-                    y: 12px;
-                    width: 48px;
-                    height: 48px;
-                    dark: true;
-                    tint: Theme.dark-mode ? Theme.accent : #FFFFFF;
-                }
+            BrandWordmark {
+                wordmark-height: 46px;
+                text-color: Theme.text-main;
+                arc-color: Theme.accent;
             }
         }
 
-        Rectangle { height: 18px; }
-
-        Text {
-            text: "Arca";
-            font-family: Theme.font-display;
-            font-size: 28px;
-            font-weight: 700;
-            letter-spacing: -0.6px;
-            color: Theme.text-main;
-            horizontal-alignment: center;
-        }
-
-        Rectangle { height: 4px; }
+        Rectangle { height: 10px; }
 
         Text {
             text: "Buku Kas & Iuran Transparan";

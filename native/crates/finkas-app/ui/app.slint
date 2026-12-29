@@ -1,6 +1,6 @@
 import { Button, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "tokens.slint";
-import { BrandLogo, Icon } from "icons.slint";
+import { BrandBadge, BrandWordmark, Icon } from "icons.slint";
 import {
     AmbientAurora,
     KineticCard,
@@ -405,7 +405,7 @@ export component AppWindow inherits Window {
     in-out property <bool> backup-busy: false;
     in-out property <bool> snapshot-busy: false;
     in-out property <string> vault-mode: "os-keyring";
-    in-out property <string> update-status-text: "Versi terpasang: Arca v2.2.0";
+    in-out property <string> update-status-text: "Versi terpasang: Arca v2.2.1";
     in-out property <string> update-notes: "";
     in-out property <bool> update-available: false;
     in-out property <bool> update-checking: false;
@@ -1154,24 +1154,20 @@ export component AppWindow inherits Window {
 
                         HorizontalLayout {
                             spacing: 8px;
-                            height: 38px;
-                            Rectangle {
-                                width: 32px; height: 32px; y: 3px;
-                                border-radius: 9px;
-                                background: Theme.sidebar-logo-bg;
-                                BrandLogo {
-                                    x: 4px; y: 4px; width: 24px; height: 24px;
-                                    dark: Theme.sidebar-is-dark;
-                                }
-                            }
+                            height: 44px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
                                 alignment: center;
-                                Text { text: "Arca"; font-family: Theme.font-display; font-size: 15px; font-weight: 700; color: Theme.sidebar-text; letter-spacing: -0.2px; }
+                                spacing: 3px;
+                                BrandWordmark {
+                                    wordmark-height: 24px;
+                                    text-color: Theme.sidebar-text;
+                                    arc-color: Theme.sidebar-wordmark-arc;
+                                }
                                 Text { text: root.is-admin ? (root.is-super-admin ? "Super Admin" : "Pengurus") : "Anggota"; font-size: 11px; font-weight: 500; color: Theme.sidebar-faint; }
                             }
                             Rectangle {
-                                width: 28px; height: 28px; y: 5px;
+                                width: 28px; height: 28px; y: 8px;
                                 border-radius: 7px;
                                 background: sb-ta.has-hover ? Theme.sidebar-hover : transparent;
                                 animate background { duration: Theme.t-fast; }
@@ -1188,14 +1184,10 @@ export component AppWindow inherits Window {
                         spacing: 6px;
                         HorizontalLayout {
                             alignment: center;
-                            Rectangle {
-                                width: 32px; height: 32px;
-                                border-radius: 9px;
-                                background: Theme.sidebar-logo-bg;
-                                BrandLogo {
-                                    x: 4px; y: 4px; width: 24px; height: 24px;
-                                    dark: Theme.sidebar-is-dark;
-                                }
+                            BrandBadge {
+                                size: 32px;
+                                radius: 9px;
+                                icon-inset: 4px;
                                 TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => { root.toggle-sidebar(); }
@@ -3342,7 +3334,7 @@ export component AppWindow inherits Window {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Text { horizontal-stretch: 0; text: root.wib-clock; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.text-muted; vertical-alignment: center; }
-                Text { horizontal-stretch: 0; text: "v2.2.0"; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.accent-strong; vertical-alignment: center; }
+                Text { horizontal-stretch: 0; text: "v2.2.1"; font-family: Theme.font-mono; font-size: 11.5px; font-weight: 600; color: Theme.accent-strong; vertical-alignment: center; }
             }
         }
 

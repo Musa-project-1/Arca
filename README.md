@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/Musa-project-1/Arca/actions/workflows/ci.yml"><img src="https://github.com/Musa-project-1/Arca/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI" /></a>
-  <a href="https://github.com/Musa-project-1/Arca/releases/latest"><img src="https://img.shields.io/badge/release-v2.2.0-1d4ed8" alt="Release v2.2.0" /></a>
+  <a href="https://github.com/Musa-project-1/Arca/releases/latest"><img src="https://img.shields.io/badge/release-v2.2.1-1d4ed8" alt="Release v2.2.1" /></a>
   <a href="https://finkas.vercel.app"><img src="https://img.shields.io/badge/web-live-0f172a" alt="Web App" /></a>
 </p>
 
@@ -24,11 +24,11 @@ Download prebuilt packages and `SHA256SUMS.txt` from [GitHub Releases](https://g
 
 | Platform | Artifact | Notes |
 | --- | --- | --- |
-| **Windows (x64)** | `Arca_2.2.0_x64-setup.exe` | Per-user NSIS installer |
-| **Linux (x64)** | `Arca_2.2.0_amd64.deb`, `.rpm`, `.tar.gz` | Native packages and portable archive |
-| **Android (ARM64)** | `Arca_2.2.0_android-arm64.apk` | Recommended for phones (Android 8.0+ / API 26+) |
-| **Android (x86_64)** | `Arca_2.2.0_android-x86_64.apk` | Emulators and x86_64 devices |
-| **Android Bundle** | `Arca_2.2.0_android.aab` | Google Play distribution bundle |
+| **Windows (x64)** | `Arca_2.2.1_x64-setup.exe` | Per-user NSIS installer |
+| **Linux (x64)** | `Arca_2.2.1_amd64.deb`, `.rpm`, `.tar.gz` | Native packages and portable archive |
+| **Android (ARM64)** | `Arca_2.2.1_android-arm64.apk` | Recommended for phones (Android 8.0+ / API 26+) |
+| **Android (x86_64)** | `Arca_2.2.1_android-x86_64.apk` | Emulators and x86_64 devices |
+| **Android Bundle** | `Arca_2.2.1_android.aab` | Google Play distribution bundle |
 
 > **Upgrading from Finkas `v2.1.4`–`v2.1.7`:** Install directly over the existing app without uninstalling. Package identity (`id.finkas.app`), signing key, local cache, offline queue, and saved sessions carry over automatically.
 

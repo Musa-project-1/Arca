@@ -845,6 +845,21 @@ pub fn send_os_notification(title: &str, body: &str) {
     }
 }
 
+/// Decode the official embedded Arca app icon at full resolution (256x256 RGBA)
+/// for crisp desktop taskbar / Alt+Tab icons (`ICON_BIG` on Windows).
+#[cfg(not(target_os = "android"))]
+pub fn build_window_icon_rgba() -> (Vec<u8>, u32, u32) {
+    if let Ok(img) = image::load_from_memory_with_format(
+        include_bytes!("../assets/finkas-icon.png"),
+        image::ImageFormat::Png,
+    ) {
+        let rgba = img.to_rgba8();
+        let (w, h) = rgba.dimensions();
+        return (rgba.into_raw(), w, h);
+    }
+    build_tray_icon_rgba()
+}
+
 /// Decode the official embedded Finkas app icon as a crisp 32x32 RGBA tray icon,
 /// falling back to the procedural cobalt monogram if decoding ever fails.
 #[cfg(not(target_os = "android"))]
@@ -1358,6 +1373,16 @@ mod tests {
         assert_eq!((w4k, h4k), (1440, 900));
         assert_eq!(x4k, 480);
         assert_eq!(y4k, 100);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn window_icon_decodes_official_png_256x256_non_uniform() {
+        let (rgba, w, h) = build_window_icon_rgba();
+        assert_eq!((w, h), (256, 256));
+        assert_eq!(rgba.len(), (256 * 256 * 4) as usize);
+        let first = &rgba[0..4];
+        assert!(rgba.chunks_exact(4).any(|px| px != first));
     }
 
     #[cfg(not(target_os = "android"))]

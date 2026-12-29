@@ -1,7 +1,7 @@
 Unicode true
 
 !ifndef VERSION
-  !define VERSION "2.2.0"
+  !define VERSION "2.2.1"
 !endif
 !ifndef BINARY
   !define BINARY "..\..\target\release\finkas.exe"
@@ -34,7 +34,7 @@ ShowUnInstDetails show
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\finkas.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\Arca.exe"
 !define MUI_FINISHPAGE_RUN_TEXT "Launch ${APP_NAME}"
 
 !insertmacro MUI_PAGE_WELCOME
@@ -52,8 +52,9 @@ Section "${APP_NAME} (Required)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
 
-  ; Install main Pure Rust + Slint executable
-  File /oname=finkas.exe "${BINARY}"
+  ; Install main Pure Rust + Slint executable as Arca.exe (removing legacy finkas.exe on upgrade)
+  Delete "$INSTDIR\finkas.exe"
+  File /oname=Arca.exe "${BINARY}"
 
   ; Write uninstaller
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -68,7 +69,7 @@ Section "${APP_NAME} (Required)" SecMain
 
   ; Create Start Menu folder and shortcuts
   CreateDirectory "${START_MENU_DIR}"
-  CreateShortCut "${START_MENU_DIR}\${APP_NAME}.lnk" "$INSTDIR\finkas.exe" "" "$INSTDIR\finkas.exe" 0
+  CreateShortCut "${START_MENU_DIR}\${APP_NAME}.lnk" "$INSTDIR\Arca.exe" "" "$INSTDIR\Arca.exe" 0
   CreateShortCut "${START_MENU_DIR}\Uninstall ${APP_NAME}.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
 
   ; Estimate installed size in KB
@@ -79,17 +80,20 @@ Section "${APP_NAME} (Required)" SecMain
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${APP_NAME}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${PUBLISHER}"
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\finkas.exe,0"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Arca.exe,0"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" "$\"$INSTDIR\uninstall.exe$\" /S"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
+
+  ; Notify Windows Explorer/Taskbar to refresh cached executable & shortcut icons
+  System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 SectionEnd
 
 Section "Desktop Shortcut" SecDesktop
-  CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\finkas.exe" "" "$INSTDIR\finkas.exe" 0
+  CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\Arca.exe" "" "$INSTDIR\Arca.exe" 0
 SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
@@ -98,7 +102,8 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Section "Uninstall"
-  ; Remove application binary and uninstaller
+  ; Remove application binary (current and legacy name) and uninstaller
+  Delete "$INSTDIR\Arca.exe"
   Delete "$INSTDIR\finkas.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
@@ -112,6 +117,9 @@ Section "Uninstall"
 
   ; Remove Add/Remove Programs registration
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
+
+  ; Refresh Windows shell icon cache
+  System::Call 'shell32.dll::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
   ; Prompt before deleting local app data (default: No, preserve user data)
   IfSilent skip_data_removal

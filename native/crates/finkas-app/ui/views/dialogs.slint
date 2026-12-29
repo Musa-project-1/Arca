@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../tokens.slint";
-import { BrandLogo, Icon } from "../icons.slint";
+import { BrandWordmark, Icon } from "../icons.slint";
 import { FinkasInput, HoldToConfirmButton, SkeletonPulse } from "../motion.slint";
 import { GroupItem, PaletteResultItem } from "types.slint";
 
@@ -1618,34 +1618,21 @@ export component WorkspaceGateDialog inherits Rectangle {
                     spacing: 12px;
                     alignment: start;
 
-                    Rectangle {
-                        width: 44px;
-                        height: 44px;
-                        border-radius: 12px;
-                        background: Theme.dark-mode ? Theme.sidebar-bg : Theme.accent;
-                        border-width: Theme.dark-mode ? 1px : 0px;
-                        border-color: Theme.accent.with-alpha(0.38);
-                        clip: true;
-                        BrandLogo {
-                            x: 7px;
-                            y: 7px;
-                            width: 30px;
-                            height: 30px;
-                            dark: true;
-                            tint: Theme.dark-mode ? Theme.accent : #FFFFFF;
-                        }
-                    }
-
                     VerticalLayout {
                         horizontal-stretch: 1;
                         alignment: center;
-                        spacing: 3px;
+                        spacing: 6px;
+                        BrandWordmark {
+                            wordmark-height: 24px;
+                            text-color: Theme.text-main;
+                            arc-color: Theme.accent;
+                        }
                         Text {
-                            text: "Arca — Ruang Kerja Bendahara";
+                            text: "Ruang Kerja Bendahara";
                             font-family: Theme.font-display;
-                            font-size: 17px;
+                            font-size: 15px;
                             font-weight: 700;
-                            letter-spacing: -0.3px;
+                            letter-spacing: -0.2px;
                             color: Theme.text-main;
                             wrap: word-wrap;
                         }

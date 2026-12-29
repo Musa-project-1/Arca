@@ -133,6 +133,25 @@ export global Theme {
         ? (palette-index == 1 ? rgba(52, 211, 153, 0.36) : palette-index == 2 ? rgba(242, 243, 248, 0.30) : palette-index == 3 ? rgba(129, 140, 248, 0.36) : rgba(96, 165, 250, 0.36))
         : (palette-index == 1 ? #86D9B8 : palette-index == 2 ? #B9C4D6 : palette-index == 3 ? #BCB8FF : #A5C4FF);
 
+    // ── Dynamic Brand Logo Tokens (4 palettes × Light / Dark) ─────────────────
+    out property <color> logo-bg: dark-mode
+        ? (palette-index == 1 ? #0D1A14 : palette-index == 2 ? #F2F3F8 : palette-index == 3 ? #161433 : #0C1424)
+        : (palette-index == 1 ? #0B5D42 : palette-index == 2 ? #111827 : palette-index == 3 ? #4338CA : #1D4ED8);
+
+    out property <color> logo-fg: dark-mode
+        ? (palette-index == 1 ? #34D399 : palette-index == 2 ? #0D0F15 : palette-index == 3 ? #818CF8 : #60A5FA)
+        : (palette-index == 2 ? #F2F3F8 : #FFFFFF);
+
+    out property <color> logo-border: dark-mode
+        ? (palette-index == 1 ? #1E4735 : palette-index == 2 ? transparent : palette-index == 3 ? #312E81 : #1E3A6E)
+        : transparent;
+
+    out property <bool> logo-has-border: dark-mode && palette-index != 2;
+
+    out property <color> sidebar-wordmark-arc: dark-mode
+        ? (palette-index == 1 ? #34D399 : palette-index == 2 ? #F2F3F8 : palette-index == 3 ? #818CF8 : #60A5FA)
+        : (palette-index == 1 ? #0B5D42 : palette-index == 2 ? #111827 : palette-index == 3 ? #818CF8 : #60A5FA);
+
     // Semantic emerald income (separated from blue accent so Pemasukan & Lunas pop)
     out property <color> income: dark-mode
         ? #34D399

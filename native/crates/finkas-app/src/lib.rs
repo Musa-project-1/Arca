@@ -54,9 +54,11 @@ use crate::models_ui::{build_dues_view, filter_history, step_month_key};
 use crate::platform::{clamp_window_size, fit_window_to_monitor};
 
 #[cfg(not(target_os = "android"))]
-use crate::platform::build_tray_icon_rgba;
+use crate::platform::{build_tray_icon_rgba, build_window_icon_rgba};
 #[cfg(not(target_os = "android"))]
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+#[cfg(target_os = "windows")]
+use winit::platform::windows::WindowExtWindows;
 #[cfg(not(target_os = "android"))]
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
 #[cfg(not(target_os = "android"))]
@@ -254,6 +256,22 @@ pub fn run() -> Result<(), slint::PlatformError> {
             let Ok(win) = ui.window().winit_window().await else {
                 return;
             };
+            // Slint 1.19's winit backend sets only `window_attributes.window_icon`
+            // (ICON_SMALL) prior to HWND creation and skips `set_taskbar_icon` (ICON_BIG)
+            // on initial show, which leaves Windows Taskbar with a blank page icon.
+            {
+                let (small_rgba, sw, sh) = build_tray_icon_rgba();
+                if let Ok(small_icon) = winit::window::Icon::from_rgba(small_rgba, sw, sh) {
+                    win.set_window_icon(Some(small_icon));
+                }
+                #[cfg(target_os = "windows")]
+                {
+                    let (big_rgba, bw, bh) = build_window_icon_rgba();
+                    if let Ok(big_icon) = winit::window::Icon::from_rgba(big_rgba, bw, bh) {
+                        win.set_taskbar_icon(Some(big_icon));
+                    }
+                }
+            }
             {
                 let mut c = ctrl_fit.borrow_mut();
                 c.os_dark_mode = matches!(win.theme(), Some(winit::window::Theme::Dark));

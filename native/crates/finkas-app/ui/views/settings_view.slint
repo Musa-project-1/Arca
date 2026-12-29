@@ -1,6 +1,6 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "../tokens.slint";
-import { BrandLogo, Icon } from "../icons.slint";
+import { BrandBadge, Icon } from "../icons.slint";
 import { FinkasInput, FinkasToggle, KineticCard, SlidingPillBar } from "../motion.slint";
 
 component SettingBtn inherits Rectangle {
@@ -406,7 +406,7 @@ export component SettingsView inherits VerticalLayout {
 
     // About & Updates
     in property <string> vault-mode: "os-keyring";
-    in property <string> update-status-text: "Versi terpasang: Arca v2.2.0";
+    in property <string> update-status-text: "Versi terpasang: Arca v2.2.1";
     in property <string> update-notes: "";
     in property <bool> update-available: false;
     in property <bool> update-checking: false;
@@ -1182,16 +1182,10 @@ export component SettingsView inherits VerticalLayout {
 
             HorizontalLayout {
                 spacing: 12px;
-                Rectangle {
-                    width: 48px; height: 48px; border-radius: 12px;
-                    background: Theme.dark-mode ? Theme.sidebar-bg : Theme.accent;
-                    border-width: Theme.dark-mode ? 1px : 0px;
-                    border-color: Theme.accent.with-alpha(0.38);
-                    BrandLogo {
-                        x: 8px; y: 8px; width: 32px; height: 32px;
-                        dark: true;
-                        tint: Theme.dark-mode ? Theme.accent : #FFFFFF;
-                    }
+                BrandBadge {
+                    size: 48px;
+                    radius: 12px;
+                    icon-inset: 8px;
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
@@ -1201,7 +1195,7 @@ export component SettingsView inherits VerticalLayout {
                         alignment: start;
                         spacing: 8px;
                         Text {
-                            text: "Arca v2.2.0";
+                            text: "Arca v2.2.1";
                             font-family: Theme.font-display;
                             font-size: 16px;
                             font-weight: 700;

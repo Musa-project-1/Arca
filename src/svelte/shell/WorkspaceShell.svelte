@@ -22,8 +22,8 @@
   import { openGroupPicker } from '../handlers/groups';
   import { filterDuesStatus } from '../stores/rekap.svelte';
   import { showSpotlightDetail, getPinnedMemberId, setMemberPin } from '../stores/spotlight.svelte';
-  import brandLogoLight from '../../../icons/icon-light-192.svg';
-  import brandLogoDark from '../../../icons/icon-192.svg';
+  import ArcaLogo from '../ui/ArcaLogo.svelte';
+  import ArcaWordmark from '../ui/ArcaWordmark.svelte';
 
   let { modals }: { modals?: Snippet } = $props();
 
@@ -146,10 +146,9 @@
     <div class="hybrid-topbar-inner">
       <div class="header-left">
         <button type="button" class="brand-link connection-status" id="btn-about" data-action="open-about" title="Tentang Arca" aria-label="Arca: Status Online" onclick={onOpenAbout}>
-          <img src={brandLogoLight} alt="Logo Arca" class="brand-logo-img brand-logo-light">
-          <img src={brandLogoDark} alt="Logo Arca" class="brand-logo-img brand-logo-dark">
+          <ArcaLogo className="brand-logo-img" />
           <span class="status-dot"></span>
-          <span class="workspace-brand"><strong>Arca</strong><small>Buku Kas Digital</small></span>
+          <span class="workspace-brand"><ArcaWordmark className="workspace-brand-wordmark" height={21} /><small>Buku Kas Digital</small></span>
         </button>
         <button type="button" class="group-name" id="app-group-name" data-action="open-groups" title="Pilih Grup" aria-label="Pilih Grup" onclick={onOpenGroups}></button>
         <button type="button" class="group-queue-pill admin-only" id="group-queue-badge" data-action="open-offline-queue" hidden title="Antrean transaksi offline" aria-label="Antrean transaksi offline" onclick={onOpenOfflineQueue}>

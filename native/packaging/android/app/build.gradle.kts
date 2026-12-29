@@ -4,7 +4,7 @@ plugins {
     id("com.android.application")
 }
 
-val finkasVersion: String = (project.findProperty("finkasVersion") as String?)?.takeIf { it.isNotBlank() } ?: "2.2.0"
+val finkasVersion: String = (project.findProperty("finkasVersion") as String?)?.takeIf { it.isNotBlank() } ?: "2.2.1"
 
 val enableAbiSplits: Boolean = (project.findProperty("finkasAbiSplits") as String?)
     ?.trim()

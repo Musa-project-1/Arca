@@ -48,6 +48,11 @@
       --accent-tint: rgba(0, 82, 255, 0.09);
       --accent-border: rgba(0, 82, 255, 0.30);
       --accent-ink: #ffffff;
+      --logo-bg: #1D4ED8;
+      --logo-fg: #FFFFFF;
+      --logo-ring: transparent;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #1D4ED8;
 
       /* ---------- Functional hues (Blue Edition — Zero Green) ---------- */
       --income: #0052ff;
@@ -148,6 +153,11 @@
       --accent-tint: rgba(59, 130, 246, 0.14);
       --accent-border: rgba(59, 130, 246, 0.36);
       --accent-ink: #041026;
+      --logo-bg: #0C1424;
+      --logo-fg: #60A5FA;
+      --logo-ring: #1E3A6E;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #60A5FA;
 
       /* ---------- Functional hues (Blue Edition — Zero Green) ---------- */
       --income: #60a5fa;
@@ -266,6 +276,11 @@
       --accent-ink: #FEFBF9;
       --accent-tint: #FDECE7;
       --accent-border: #F5B7A6;
+      --logo-bg: #C84628;
+      --logo-fg: #FFFFFF;
+      --logo-ring: transparent;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #C84628;
       --income: #1D63DC;
       --income-strong: #154EB4;
       --income-bg: #E8F1FF;
@@ -290,6 +305,11 @@
       --accent-ink: #1B0904;
       --accent-tint: rgba(249, 115, 82, 0.16);
       --accent-border: rgba(251, 146, 120, 0.36);
+      --logo-bg: #241916;
+      --logo-fg: #F97352;
+      --logo-ring: #5C2A1E;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #F97352;
       --income: #60A5FA;
       --income-strong: #93C5FD;
       --income-bg: rgba(59, 130, 246, 0.17);
@@ -314,6 +334,11 @@
       --accent-ink: #F8FAFE;
       --accent-tint: #E6EEFF;
       --accent-border: #A8C5FF;
+      --logo-bg: #1D4ED8;
+      --logo-fg: #FFFFFF;
+      --logo-ring: transparent;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #1D4ED8;
       --income: #0284C7;
       --income-strong: #0369A1;
       --income-bg: #E0F2FE;
@@ -338,6 +363,11 @@
       --accent-ink: #051229;
       --accent-tint: rgba(59, 130, 246, 0.16);
       --accent-border: rgba(96, 165, 250, 0.36);
+      --logo-bg: #0C1424;
+      --logo-fg: #60A5FA;
+      --logo-ring: #1E3A6E;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #60A5FA;
       --income: #38BDF8;
       --income-strong: #7DD3FC;
       --income-bg: rgba(56, 189, 248, 0.16);
@@ -362,6 +392,11 @@
       --accent-ink: #F8F8FA;
       --accent-tint: #EBEBEF;
       --accent-border: #C8C9D4;
+      --logo-bg: #111827;
+      --logo-fg: #F2F3F8;
+      --logo-ring: transparent;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #111827;
       --income: #2563EB;
       --income-strong: #1D4ED8;
       --income-bg: #E6EEFF;
@@ -386,6 +421,11 @@
       --accent-ink: #0E1016;
       --accent-tint: rgba(242, 243, 248, 0.14);
       --accent-border: rgba(242, 243, 248, 0.30);
+      --logo-bg: #F2F3F8;
+      --logo-fg: #0D0F15;
+      --logo-ring: transparent;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #F2F3F8;
       --income: #60A5FA;
       --income-strong: #93C5FD;
       --income-bg: rgba(96, 165, 250, 0.16);
@@ -410,6 +450,11 @@
       --accent-ink: #F9F9FE;
       --accent-tint: #EAE8FF;
       --accent-border: #BCB8FF;
+      --logo-bg: #4338CA;
+      --logo-fg: #FFFFFF;
+      --logo-ring: transparent;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #4338CA;
       --income: #0284C7;
       --income-strong: #0369A1;
       --income-bg: #E0F2FE;
@@ -437,6 +482,11 @@
       --accent-ink: #100E24;
       --accent-tint: rgba(129, 140, 248, 0.16);
       --accent-border: rgba(129, 140, 248, 0.36);
+      --logo-bg: #161433;
+      --logo-fg: #818CF8;
+      --logo-ring: #312E81;
+      --wordmark-text: var(--text-main);
+      --wordmark-arc: #818CF8;
       --income: #38BDF8;
       --income-strong: #7DD3FC;
       --income-bg: rgba(56, 189, 248, 0.16);

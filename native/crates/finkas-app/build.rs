@@ -49,6 +49,46 @@ fn rc_escape(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
 
+fn version_info_rc() -> String {
+    let ver = env::var("CARGO_PKG_VERSION").unwrap_or_else(|_| "2.2.1".to_string());
+    let mut parts = ver
+        .split(['.', '-'])
+        .filter_map(|p| p.parse::<u16>().ok());
+    let major = parts.next().unwrap_or(2);
+    let minor = parts.next().unwrap_or(2);
+    let patch = parts.next().unwrap_or(0);
+    let quad = format!("{major},{minor},{patch},0");
+    format!(
+        "1 VERSIONINFO\n\
+         FILEVERSION {quad}\n\
+         PRODUCTVERSION {quad}\n\
+         FILEFLAGSMASK 0x3fL\n\
+         FILEFLAGS 0x0L\n\
+         FILEOS 0x40004L\n\
+         FILETYPE 0x1L\n\
+         FILESUBTYPE 0x0L\n\
+         BEGIN\n\
+           BLOCK \"StringFileInfo\"\n\
+           BEGIN\n\
+             BLOCK \"040904B0\"\n\
+             BEGIN\n\
+               VALUE \"CompanyName\", \"Arca\\0\"\n\
+               VALUE \"FileDescription\", \"Arca\\0\"\n\
+               VALUE \"FileVersion\", \"{ver}\\0\"\n\
+               VALUE \"InternalName\", \"arca\\0\"\n\
+               VALUE \"OriginalFilename\", \"Arca.exe\\0\"\n\
+               VALUE \"ProductName\", \"Arca\\0\"\n\
+               VALUE \"ProductVersion\", \"{ver}\\0\"\n\
+             END\n\
+           END\n\
+           BLOCK \"VarFileInfo\"\n\
+           BEGIN\n\
+             VALUE \"Translation\", 0x0409, 1200\n\
+           END\n\
+         END\n"
+    )
+}
+
 fn embed_windows_resources() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
@@ -84,7 +124,7 @@ fn embed_windows_resources() {
         if has_icon {
             let rc_path = out_dir.join("finkas_icon.rc");
             let res_path = out_dir.join("finkas_icon.res");
-            let rc_content = format!("1 ICON \"{}\"\n", rc_escape(&icon));
+            let rc_content = format!("1 ICON \"{}\"\n{}", rc_escape(&icon), version_info_rc());
             if fs::write(&rc_path, rc_content).is_ok() {
                 let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
                 let rc_bin = {
@@ -127,6 +167,7 @@ fn embed_windows_resources() {
         if has_icon {
             rc_content.push_str(&format!("1 ICON \"{}\"\n", rc_escape(&icon)));
         }
+        rc_content.push_str(&version_info_rc());
         if has_manifest {
             rc_content.push_str(&format!("1 24 \"{}\"\n", rc_escape(&manifest)));
         }

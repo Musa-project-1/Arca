@@ -63,10 +63,10 @@ Defaults to `https://finkas.vercel.app`. Override with a bare HTTPS origin via `
 
 ```powershell
 makensis `
-  "-DVERSION=2.2.0" `
+  "-DVERSION=2.2.1" `
   "-DBINARY=$PWD\native\target\release\finkas.exe" `
   "-DICON=$PWD\native\crates\finkas-app\assets\finkas.ico" `
-  "-DOUTFILE=$PWD\native\target\release\bundle\Arca_2.2.0_x64-setup.exe" `
+  "-DOUTFILE=$PWD\native\target\release\bundle\Arca_2.2.1_x64-setup.exe" `
   native\packaging\windows\finkas.nsi
 ```
 
@@ -75,7 +75,7 @@ makensis `
 ```sh
 native/packaging/linux/package-linux.sh \
   native/target/release/finkas \
-  2.2.0 \
+  2.2.1 \
   native/target/release/bundle
 ```
 
@@ -87,7 +87,7 @@ Requires JDK 21, Gradle 8.11.1, Android SDK (`platforms;android-35`, `build-tool
 (cd native && cargo ndk --platform 26 -t arm64-v8a -t x86_64 \
   -o packaging/android/app/src/main/jniLibs \
   build -p finkas-app --lib --release)
-gradle --project-dir native/packaging/android --no-daemon -PfinkasVersion=2.2.0 assembleRelease bundleRelease
+gradle --project-dir native/packaging/android --no-daemon -PfinkasVersion=2.2.1 assembleRelease bundleRelease
 ```
 
 ## CI releases

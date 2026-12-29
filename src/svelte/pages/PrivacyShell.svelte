@@ -1,14 +1,11 @@
 <script>
-  import brandLogoLight from '../../../icons/icon-light-192.svg';
-  import brandLogoDark from '../../../icons/icon-192.svg';
+  import ArcaWordmark from '../ui/ArcaWordmark.svelte';
 </script>
 
   <header class="privacy-topbar">
     <div class="privacy-topbar-inner">
-      <a href="index.html" class="privacy-brand-link">
-        <img src={brandLogoLight} alt="Logo Arca" class="brand-logo-light">
-        <img src={brandLogoDark} alt="Logo Arca" class="brand-logo-dark">
-        <span class="privacy-brand-name">Arca</span>
+      <a href="index.html" class="privacy-brand-link" aria-label="Arca — Kebijakan Privasi">
+        <ArcaWordmark className="privacy-brand-wordmark" height={20} />
         <span class="privacy-brand-sep" aria-hidden="true">/</span>
         <span class="privacy-brand-crumb" data-i18n="crumb">Privasi</span>
       </a>
@@ -267,7 +264,7 @@
       color: var(--text-main);
       min-width: 0;
     }
-    .privacy-brand-link img { width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0; }
+    .privacy-brand-link :is(img, svg) { flex-shrink: 0; }
     .privacy-brand-name { font-family: var(--font-display); font-size: 16px; font-weight: 800; letter-spacing: -0.02em; }
     .privacy-brand-sep { color: var(--text-faint); font-size: 14px; }
     .privacy-brand-crumb {

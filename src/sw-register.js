@@ -1,6 +1,6 @@
 if (!('__TAURI_INTERNALS__' in window) && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js?v=333', { updateViaCache: 'none' })
+    navigator.serviceWorker.register('sw.js?v=334', { updateViaCache: 'none' })
       .then((reg) => {
         reg.update();
       })
